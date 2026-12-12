@@ -1,6 +1,8 @@
 # Codex Cockpit
 
-在 Codex 输入框上方查看上下文占用和账户额度。状态条随 Codex 窗口显示和隐藏，默认跟随窗口的浅色或深色外观，不占底部任务栏。
+Codex Cockpit 是我自己为 Windows 版 Codex 做的一款状态条。写代码时，我想一眼看清当前会话用了多少上下文、账户额度什么时候重置，又不想让工具一直占着屏幕。
+
+状态条贴在输入框上方，跟随 Codex 切换浅色和深色外观。点一下就能收成百分比小标签，也可以隐藏到系统托盘，不占底部任务栏。
 
 ![浅色状态条](docs/light.png)
 
@@ -98,6 +100,6 @@ codex plugin add context-card@codex-cockpit-local
 
 主程序的 `--status` 输出本机诊断信息，`--quit` 请求已有实例退出，`--open-codex` 同时打开打包版 Codex 与状态条。更新前请先退出旧版。
 
-## 来源
+## 许可证
 
-参考 [Nongfsq/frank-claude-cockpit](https://github.com/Nongfsq/frank-claude-cockpit/tree/0a8eeb4bd98f413b9ddd3a9accfbfedc78b6c67e) 的上下文卡片交互和图形设计，用 C# 与 WPF 为 Codex 重新实现。保留原项目 [MIT 许可](LICENSE)。独立开发，与 OpenAI 和 Anthropic 均无官方关联。
+本项目采用 [MIT 许可证](LICENSE)。
