@@ -1,0 +1,56 @@
+using System;
+using System.Windows;
+
+namespace CodexCockpit;
+
+/// <summary>Window and editor rectangles are physical pixels. Only the content breakpoints use DIPs.</summary>
+internal readonly record struct CardBounds(int X, int Y, int Width, int Height)
+{
+    internal static CardBounds Fit(Rect frame, Rect? editor, double scale)
+    {
+        scale = Math.Clamp(scale, 1, 5);
+        int gap = (int)Math.Round(7 * scale);
+        int h = (int)Math.Round(40 * scale);
+        double side = Math.Min(12 * scale, frame.Width * .05);
+        var available = new Rect(frame.Left + side, frame.Top, frame.Width - 2 * side, frame.Height);
+        Rect input = editor is { IsEmpty: false } measured ? Rect.Intersect(frame, measured) : Rect.Empty;
+        double x, y, w;
+        if (!input.IsEmpty && input.Width > 0)
+        {
+            x = input.Left;
+            w = input.Width;
+            y = input.Top - gap - h;
+            if (y < frame.Top) return default;
+        }
+        else
+        {
+            w = Math.Min(760 * scale, available.Width);
+            x = frame.Left + (frame.Width - w) * .5;
+            double bottomGap = Math.Min(142 * scale, frame.Height * .32);
+            y = Math.Max(frame.Top + gap, frame.Bottom - bottomGap - h);
+        }
+        int left = (int)Math.Ceiling(x);
+        int right = (int)Math.Floor(x + w);
+        if (right - left < 60 * scale || y + h > frame.Bottom) return default;
+        return new(left, (int)Math.Floor(y), right - left, h);
+    }
+
+    // When Electron is reflowing the editor, follow the host for a short time instead
+    // of leaving the old card behind or jumping to the center of the desktop.
+    internal static Rect? Project(DockTarget? previous, Rect current, double scale, double lastScale)
+    {
+        if (previous?.Composer is not { } input || previous.Window.IsEmpty || lastScale <= 0) return null;
+        var old = previous.Window;
+        double ratio = scale / lastScale;
+        double left = Math.Max(0, input.Left - old.Left) * ratio;
+        double right = Math.Max(0, old.Right - input.Right) * ratio;
+        double width = current.Width - left - right;
+        if (width < Math.Max(95 * scale, current.Width * .28))
+        {
+            left = Math.Min(18 * scale, current.Width * .05);
+            width = current.Width - 2 * left;
+        }
+        double top = current.Bottom - (old.Bottom - input.Top) * ratio;
+        return new Rect(current.Left + left, top, width, Math.Max(1, input.Height * ratio));
+    }
+}

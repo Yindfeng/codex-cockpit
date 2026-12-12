@@ -1,6 +1,5 @@
 using System;
-using System.ComponentModel;
-using System.Diagnostics;
+using Microsoft.Win32.SafeHandles;
 using System.Runtime.InteropServices;
 using System.Text;
 using System.Threading.Tasks;
@@ -12,125 +11,199 @@ namespace CodexCockpit;
 /// <summary>All rectangles are physical screen pixels, including on mixed-DPI desktops.</summary>
 public sealed record DockTarget(IntPtr Handle, Rect Window, Rect? Composer, string? ThreadTitle);
 
+public enum HostState { Closed, Minimized, Visible }
+
 public static class Anchor
 {
     private delegate bool WindowCallback(IntPtr window, IntPtr arg);
     [StructLayout(LayoutKind.Sequential)]
     private struct Bounds { public int Left, Top, Right, Bottom; }
+    [StructLayout(LayoutKind.Sequential)]
+    private struct Placement
+    {
+        public int Size, Flags, ShowCommand, MinX, MinY, MaxX, MaxY;
+        public Bounds Normal;
+    }
 
     [DllImport("user32.dll")] private static extern bool EnumWindows(WindowCallback callback, IntPtr arg);
     [DllImport("user32.dll")] private static extern bool IsWindowVisible(IntPtr window);
     [DllImport("user32.dll")] private static extern bool IsIconic(IntPtr window);
+    [DllImport("user32.dll")] private static extern uint GetDpiForWindow(IntPtr window);
+    [DllImport("user32.dll")] private static extern bool GetWindowPlacement(IntPtr window, ref Placement placement);
+    [DllImport("user32.dll")] private static extern bool GetWindowRect(IntPtr window, out Bounds rect);
+    [DllImport("user32.dll")] private static extern IntPtr GetWindow(IntPtr window, int flag);
+    [DllImport("user32.dll")] private static extern int GetWindowLongW(IntPtr window, int index);
     [DllImport("user32.dll")] private static extern uint GetWindowThreadProcessId(IntPtr window, out int pid);
+    [DllImport("kernel32.dll")] private static extern SafeProcessHandle OpenProcess(int access, bool inheritHandle, int pid);
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode)]
+    private static extern bool QueryFullProcessImageName(SafeProcessHandle handle, int flags, StringBuilder path, ref int length);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)]
     private static extern int GetClassName(IntPtr window, StringBuilder text, int count);
     [DllImport("dwmapi.dll")] private static extern int DwmGetWindowAttribute(IntPtr window, int attribute, out Bounds rect, int size);
     [DllImport("dwmapi.dll")] private static extern int DwmGetWindowAttribute(IntPtr window, int attribute, out int flag, int size);
     [DllImport("oleacc.dll")] private static extern int AccessibleObjectFromWindow(IntPtr window, uint objectId, ref Guid iid, out IntPtr result);
 
-    private static bool IsCodex(IntPtr window)
+    private static bool IsCodex(IntPtr window, StringBuilder path)
     {
-        GetWindowThreadProcessId(window, out int pid);
-        try
-        {
-            using var process = Process.GetProcessById(pid);
-            if (process.ProcessName.Equals("Codex", StringComparison.OrdinalIgnoreCase)) return true;
-            // Recent MSIX builds have a ChatGPT.exe GUI and a separate codex.exe CLI.
-            return process.ProcessName.Equals("ChatGPT", StringComparison.OrdinalIgnoreCase)
-                && process.MainModule?.FileName.Contains(@"\OpenAI.Codex_", StringComparison.OrdinalIgnoreCase) == true;
-        }
-        catch (Exception ex) when (ex is Win32Exception or ArgumentException or InvalidOperationException)
-        {
-            return false; // Window closed or belongs to an inaccessible process.
-        }
+        if (GetWindowThreadProcessId(window, out int pid) == 0) return false;
+        const int queryLimitedInformation = 0x1000;
+        using var process = OpenProcess(queryLimitedInformation, false, pid);
+        int length = path.Capacity;
+        if (process.IsInvalid || !QueryFullProcessImageName(process, 0, path, ref length)) return false;
+        string executable = path.ToString();
+        // Recent MSIX builds have a ChatGPT.exe GUI and a separate codex.exe CLI.
+        return executable.EndsWith(@"\Codex.exe", StringComparison.OrdinalIgnoreCase)
+            || (executable.EndsWith(@"\ChatGPT.exe", StringComparison.OrdinalIgnoreCase)
+                && executable.Contains(@"\OpenAI.Codex_", StringComparison.OrdinalIgnoreCase));
     }
 
-    private static DockTarget? FindWindow()
+    /// <summary>Check window lifetime without starting an accessibility query or inspecting any text.</summary>
+    public static HostState State() => FindWindow().State;
+    public static (HostState State, DockTarget? Target) Snapshot() => FindWindow();
+
+    private static (HostState State, DockTarget? Target) FindWindow()
     {
+        const int owner = 4, style = -16, exStyle = -20, toolWindow = 0x80,
+            noActivate = 0x08000000, appWindow = 0x40000, minimizeBox = 0x20000;
+        const int cloaked = 14, extendedFrameBounds = 9;
         DockTarget? target = null;
+        var state = HostState.Closed;
         var name = new StringBuilder(64);
+        var path = new StringBuilder(1024);
         EnumWindows((window, _) =>
         {
-            if (!IsWindowVisible(window) || IsIconic(window)
-                || GetClassName(window, name, name.Capacity) == 0 || name.ToString() != "Chrome_WidgetWin_1"
-                || !IsCodex(window)) return true;
+            // A closed Electron app can leave a full-size hidden window, a background
+            // process and several floating widgets. None of them is the main window.
+            if (!IsWindowVisible(window) || GetWindow(window, owner) != IntPtr.Zero ||
+                GetClassName(window, name, name.Capacity) == 0 || name.ToString() != "Chrome_WidgetWin_1") return true;
+            int extra = GetWindowLongW(window, exStyle);
+            if ((extra & (toolWindow | noActivate)) != 0 ||
+                ((extra & appWindow) == 0 && (GetWindowLongW(window, style) & minimizeBox) == 0)) return true;
 
-            const int cloaked = 14, extendedFrameBounds = 9;
-            if (DwmGetWindowAttribute(window, cloaked, out int hidden, 4) == 0 && hidden != 0) return true;
-            if (DwmGetWindowAttribute(window, extendedFrameBounds, out Bounds b, 16) != 0
-                || b.Right - b.Left < 300 || b.Bottom - b.Top < 200) return true;
+            bool minimized = IsIconic(window);
+            Bounds b;
+            if (minimized)
+            {
+                // A minimized window may be 0x0 or positioned at (-32000,-32000).
+                var placement = new Placement { Size = Marshal.SizeOf<Placement>() };
+                if (!GetWindowPlacement(window, ref placement)) return true;
+                b = placement.Normal;
+            }
+            else
+            {
+                if (DwmGetWindowAttribute(window, cloaked, out int hidden, 4) == 0 && hidden != 0) return true;
+                if (DwmGetWindowAttribute(window, extendedFrameBounds, out b, 16) != 0 &&
+                    !GetWindowRect(window, out b)) return true;
+            }
+            if (b.Right - b.Left < 300 || b.Bottom - b.Top < 200 || !IsCodex(window, path)) return true;
+            if (minimized)
+            {
+                state = HostState.Minimized;
+                return true; // Prefer a visible second window over a minimized one.
+            }
+            state = HostState.Visible;
             target = new(window, new Rect(b.Left, b.Top, b.Right - b.Left, b.Bottom - b.Top), null, null);
             return false; // EnumWindows traverses visible top-level windows in Z order.
         }, IntPtr.Zero);
-        return target;
+        return (state, target);
     }
 
     private static readonly object Gate = new();
     private static Task<DockTarget>? _probe;
-    private static DockTarget? _last;
-    private static long _started;
-    // Inspect runs on one worker at a time. Electron usually retains the same editor
-    // while its bounds and title change. Avoid walking a large transcript on every tick.
-    private static (IntPtr Handle, AutomationElement? Title, AutomationElement Edit, AutomationElement? Box, long At)? _nodes;
+    // Cache provider nodes, never their screen coordinates. Accessed by one probe at a time.
+    private sealed record Nodes(IntPtr Handle, AutomationElement? Title, AutomationElement Edit,
+        AutomationElement? Parent);
+    private static Nodes? _nodes;
+    private static IntPtr _scanned;
+    private static long _nextScan, _nextTitleScan;
 
-    private static DockTarget? Cached(DockTarget host)
+    internal static Rect? ComposerBounds(Rect window, Rect field, Rect outer, double scale)
     {
-        if (_nodes is not { } nodes || nodes.Handle != host.Handle ||
-            Environment.TickCount64 - nodes.At >= 30000) return null;
-        try
+        static bool Valid(Rect r) => r.Width > 0 && r.Height > 0 &&
+            double.IsFinite(r.Left) && double.IsFinite(r.Top) && double.IsFinite(r.Right) && double.IsFinite(r.Bottom);
+        if (!Valid(field) || field.Width < 72 * scale) return null;
+        double tolerance = Math.Ceiling(2 * scale);
+        Rect safe = window;
+        safe.Inflate(tolerance, tolerance);
+        Rect candidate = field;
+        // Use absolute padding limits in DIPs: a narrow input can have substantial
+        // left/right controls, while a multiline input has no fixed height limit.
+        if (Valid(outer) && outer.Width <= Math.Max(field.Width * 1.65, field.Width + 300 * scale) &&
+            (outer.Height <= field.Height + 260 * scale ||
+             (outer.Top >= field.Top - 120 * scale && outer.Top > window.Top + 24 * scale)))
         {
-            var edit = nodes.Edit.Current;
-            if (edit.IsOffscreen || !edit.IsKeyboardFocusable) return null;
-            Rect field = edit.BoundingRectangle;
-            if (field.Width < 150 || !host.Window.Contains(field)
-                || field.Bottom < host.Window.Top + host.Window.Height * .5) return null;
-            Rect outer = nodes.Box?.Current.BoundingRectangle ?? Rect.Empty;
-            bool wrap = outer.Contains(field) && outer.Width <= field.Width * 1.6 &&
-                outer.Height <= field.Height + 420 && outer.Top >= host.Window.Top;
-            if (nodes.Title == null || nodes.Title.Current.IsOffscreen) return null;
-            string title = nodes.Title.Current.Name.Trim();
-            if (title.Length == 0) return null;
-            return host with { ThreadTitle = title, Composer = wrap ? outer : field };
+            // A provider may expose a tall scrolling document clipped by its parent.
+            // Horizontal disagreement instead signals a frame halfway through layout.
+            if (outer.Left > field.Left + tolerance || outer.Right < field.Right - tolerance ||
+                !outer.IntersectsWith(field)) return null;
+            if (field.Height <= outer.Height &&
+                (field.Top < outer.Top - tolerance || field.Bottom > outer.Bottom + tolerance)) return null;
+            candidate = outer;
         }
-        catch (Exception) { return null; }
+        if (!safe.Contains(candidate) || candidate.Bottom < window.Top + window.Height * .5) return null;
+        candidate.Intersect(window);
+        return candidate.Width >= 72 * scale && candidate.Height > 0 ? candidate : null;
+    }
+
+    private static DockTarget? Measure(DockTarget host, Nodes nodes, double scale)
+    {
+        var edit = nodes.Edit.Current;
+        if (edit.IsOffscreen || !edit.IsKeyboardFocusable ||
+            !edit.ClassName.StartsWith("ProseMirror", StringComparison.Ordinal)) return null;
+        var field = edit.BoundingRectangle;
+        var outer = nodes.Parent?.Current.BoundingRectangle ?? Rect.Empty;
+        if (ComposerBounds(host.Window, field, outer, scale) is not { } box) return null;
+        string? title = nodes.Title is { } button && !button.Current.IsOffscreen ? button.Current.Name.Trim() : null;
+        return host with { ThreadTitle = string.IsNullOrWhiteSpace(title) ? null : title, Composer = box };
     }
 
     /// <summary>Call from a worker. A slow accessibility provider must never stall tracking.</summary>
     public static DockTarget? Locate()
     {
-        var host = FindWindow();
+        var host = Snapshot().Target;
         if (host is null) return null;
+        uint dpi = GetDpiForWindow(host.Handle);
+        if (dpi == 0) return null;
+        Task<DockTarget> probe;
         lock (Gate)
         {
-            var now = Environment.TickCount64;
-            if (_probe?.IsCompletedSuccessfully == true)
-            {
-                _last = _probe.Result;
-                _probe = null;
-            }
-            if (_probe == null && (now - _started >= 400 || _last?.Handle != host.Handle || _last.Window != host.Window))
-            {
-                _started = now;
-                _probe = Task.Run(() => Inspect(host));
-                // At most one in-flight query; keep the completed result even if the
-                // previous poll timed out, so slower providers still update the card.
-                if (_probe.Wait(_last?.Handle == host.Handle ? 75 : 240))
-                {
-                    _last = _probe.Result;
-                    _probe = null;
-                }
-            }
-            if (_last?.Handle != host.Handle || (_probe != null && now - _started > 1500))
-                return host;
-            if (_last.Window == host.Window) return _last;
-            return host;
+            // A timed-out query may populate the node cache, but must never return
+            // its old coordinates after a sidebar toggle or a window move.
+            if (_probe is { IsCompleted: false }) return host;
+            _probe = probe = Task.Run(() => Inspect(host, dpi / 96d));
         }
+        bool ready = probe.Wait(110);
+        var latest = Snapshot().Target;
+        if (!ready || latest?.Handle != host.Handle || latest.Window != host.Window ||
+            GetDpiForWindow(host.Handle) != dpi) return latest;
+        return probe.Result;
     }
 
-    private static DockTarget Inspect(DockTarget host)
+    private static DockTarget Inspect(DockTarget host, double scale)
     {
-        if (Cached(host) is { } live) return live;
+        long now = Environment.TickCount64;
+        if (_nodes is { } cached && cached.Handle == host.Handle)
+        {
+            try
+            {
+                if (Measure(host, cached, scale) is { } live)
+                {
+                    if (live.ThreadTitle != null || now < _nextTitleScan) return live;
+                    // The editor may appear before the title bar. Retry the toolbar only.
+                    _nextTitleScan = now + 3000;
+                    var title = FindTitle(AutomationElement.FromHandle(host.Handle), host.Window);
+                    _nodes = cached with { Title = title };
+                    return Measure(host, _nodes, scale) ?? host;
+                }
+            }
+            catch (Exception) { /* The renderer may have replaced the editor. */ }
+        }
+        // During transitions (or when a settings page is open) bound full-tree scans.
+        if (_scanned == host.Handle && now < _nextScan) return host;
         _nodes = null;
+        _scanned = host.Handle;
+        _nextScan = now + 650;
+        _nextTitleScan = now + 1400;
         try
         {
             // Request the standard MSAA client object. Without this initial accessibility
@@ -140,34 +213,17 @@ public static class Anchor
             if (AccessibleObjectFromWindow(host.Handle, client, ref iid, out var obj) >= 0 && obj != IntPtr.Zero)
                 Marshal.Release(obj);
             var root = AutomationElement.FromHandle(host.Handle);
-            static PropertyCondition Type(ControlType type) => new(AutomationElement.ControlTypeProperty, type);
-            // Restrict name reads to the first toolbar button. Never fetch the editable
-            // value, conversation text, or document contents.
-            AutomationElement? button = null;
-            var toolbar = root.FindFirst(TreeScope.Descendants, Type(ControlType.ToolBar));
-            if (toolbar != null && toolbar.Current.BoundingRectangle.Top < host.Window.Top + host.Window.Height * .30)
+            var button = FindTitle(root, host.Window);
+            if (button != null && !button.Current.IsOffscreen && button.Current.Name.Trim() is { Length: > 0 } title)
+                host = host with { ThreadTitle = title };
+            foreach (AutomationElement edit in root.FindAll(TreeScope.Descendants, IsType(ControlType.Edit)))
             {
-                var first = toolbar.FindFirst(TreeScope.Descendants, Type(ControlType.Button));
-                if (first != null && !first.Current.IsOffscreen && first.Current.Name.Trim() is { Length: > 0 } title)
-                {
-                    button = first;
-                    host = host with { ThreadTitle = title };
-                }
-            }
-            foreach (AutomationElement edit in root.FindAll(TreeScope.Descendants, Type(ControlType.Edit)))
-            {
-                if (!edit.Current.ClassName.StartsWith("ProseMirror", StringComparison.Ordinal)
-                    || edit.Current.IsOffscreen || !edit.Current.IsKeyboardFocusable) continue;
-                Rect field = edit.Current.BoundingRectangle;
-                if (field.Width < 150 || !host.Window.Contains(field)
-                    || field.Bottom < host.Window.Top + host.Window.Height * .5) continue;
+                if (!edit.Current.ClassName.StartsWith("ProseMirror", StringComparison.Ordinal)) continue;
                 var parent = TreeWalker.RawViewWalker.GetParent(edit);
-                _nodes = (host.Handle, button, edit, parent, Environment.TickCount64);
-                var box = parent?.Current.BoundingRectangle ?? Rect.Empty;
-                if (box.Contains(field) && box.Width <= field.Width * 1.6
-                    && box.Height <= field.Height + 420 && box.Top >= host.Window.Top)
-                    return host with { Composer = box };
-                return host with { Composer = field };
+                var nodes = new Nodes(host.Handle, button, edit, parent);
+                if (Measure(host, nodes, scale) is not { } target) continue;
+                _nodes = nodes;
+                return target;
             }
         }
         catch (Exception)
@@ -176,5 +232,16 @@ public static class Anchor
             // is normal while switching threads or closing the application.
         }
         return host;
+    }
+
+    private static PropertyCondition IsType(ControlType type) => new(AutomationElement.ControlTypeProperty, type);
+
+    // Restrict name reads to the first toolbar button. Never fetch the editable
+    // value, conversation text, or document contents.
+    private static AutomationElement? FindTitle(AutomationElement root, Rect window)
+    {
+        var toolbar = root.FindFirst(TreeScope.Descendants, IsType(ControlType.ToolBar));
+        return toolbar != null && toolbar.Current.BoundingRectangle.Top < window.Top + window.Height * .30
+            ? toolbar.FindFirst(TreeScope.Descendants, IsType(ControlType.Button)) : null;
     }
 }

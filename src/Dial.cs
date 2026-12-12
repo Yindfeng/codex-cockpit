@@ -56,7 +56,7 @@ public sealed class Dial : FrameworkElement
                 Arc(dc, 4.3, Pen(dim, 2.2), _time);
                 break;
             case Face.Armed:
-                dc.DrawEllipse(dim, null, Center, 11, 11);
+                dc.DrawEllipse(_ink, null, Center, 11, 11);
                 Arc(dc, 9, Pen(new SolidColorBrush(Color.FromArgb(86, 255, 255, 255)), 1.6), 1);
                 Arc(dc, 9, Pen(Brushes.White, 1.6), _time);
                 dc.DrawGeometry(null, Pen(Brushes.White, 1.9), Check);

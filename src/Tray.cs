@@ -15,7 +15,7 @@ internal static class Badge
 {
     [DllImport("user32.dll")] private static extern bool DestroyIcon(IntPtr icon);
 
-    public static Drawing.Bitmap Draw(int? percent, int size)
+    public static Drawing.Bitmap Draw(int? percent, int size, bool dark = false)
     {
         // Keep the center readable at 16 logical pixels. The outer ring replaces a
         // percent sign, and the system tooltip gives the full label and exact tokens.
@@ -24,10 +24,10 @@ internal static class Badge
         g.SmoothingMode = SmoothingMode.AntiAlias;
         g.PixelOffsetMode = PixelOffsetMode.HighQuality;
         g.ScaleTransform(size / 64f, size / 64f);
-        using var bg = new Drawing.Drawing2D.LinearGradientBrush(new Drawing.Point(0, 0),
-            new Drawing.Point(60, 60), Drawing.Color.FromArgb(88, 54, 140), Drawing.Color.FromArgb(31, 21, 52));
-        using var track = new Drawing.Pen(Drawing.Color.FromArgb(123, 94, 167), 5f);
-        using var line = new Drawing.Pen(Drawing.Color.FromArgb(221, 191, 255), 5.5f)
+        using var bg = new Drawing.SolidBrush(dark ? Drawing.Color.FromArgb(34, 34, 32) : Drawing.Color.FromArgb(250, 249, 247));
+        using var track = new Drawing.Pen(dark ? Drawing.Color.FromArgb(110, 110, 106) : Drawing.Color.FromArgb(183, 181, 176), 5f);
+        var accent = percent switch { >= 80 => "#E5484D", >= 60 => "#E0A030", _ => "#D97757" };
+        using var line = new Drawing.Pen(Drawing.ColorTranslator.FromHtml(accent), 5.5f)
             { StartCap = LineCap.Round, EndCap = LineCap.Round };
         g.FillEllipse(bg, 0, 0, 64, 64);
         g.DrawEllipse(track, 3.5f, 3.5f, 57, 57);
@@ -42,13 +42,13 @@ internal static class Badge
         using var transform = new Drawing.Drawing2D.Matrix(scale, 0, 0, scale, 32 - scale * (box.X + box.Width / 2),
             32 - scale * (box.Y + box.Height / 2));
         path.Transform(transform);
-        g.FillPath(Drawing.Brushes.White, path);
+        g.FillPath(dark ? Drawing.Brushes.White : Drawing.Brushes.Black, path);
         return bitmap;
     }
 
-    public static Drawing.Icon Icon(int? percent)
+    public static Drawing.Icon Icon(int? percent, bool dark = false)
     {
-        using var bitmap = Draw(percent, 64);
+        using var bitmap = Draw(percent, 64, dark);
         IntPtr native = bitmap.GetHicon();
         try
         {
@@ -64,6 +64,7 @@ public partial class MainWindow
     private Forms.NotifyIcon? _tray;
     private Drawing.Icon? _icon;
     private int? _badgeValue;
+    private bool _badgeDark;
     private Window? _trayPanel;
     private string _trayDetail = "等待读取 Codex 用量";
 
@@ -83,8 +84,8 @@ public partial class MainWindow
 
     private void InitializeTray()
     {
-        _icon = Badge.Icon(null);
-        _tray = new Forms.NotifyIcon { Text = "Codex Cockpit · 正在读取会话", Icon = _icon, Visible = true };
+        _icon = Badge.Icon(null, _badgeDark = _dark);
+        _tray = new Forms.NotifyIcon { Text = "Codex Cockpit · 正在读取会话", Icon = _icon, Visible = false };
         _tray.MouseUp += (_, e) =>
         {
             if (_closed.IsCancellationRequested) return;
@@ -95,10 +96,10 @@ public partial class MainWindow
 
     private void UpdateTray(int? pct, Quota? quota, int? share, bool stale)
     {
-        if (_tray != null && _badgeValue != pct)
+        if (_tray != null && (_badgeValue != pct || _badgeDark != _dark))
         {
             _badgeValue = pct;
-            var next = Badge.Icon(pct);
+            var next = Badge.Icon(pct, _badgeDark = _dark);
             _tray.Icon = next;
             _icon?.Dispose();
             _icon = next;
@@ -131,9 +132,16 @@ public partial class MainWindow
 
     private void HideBar()
     {
+        _hideBar = true;
+        Conceal();
+    }
+
+    private void Conceal()
+    {
         Disarm();
         Flyout.IsOpen = Toast.IsOpen = false;
         Hide();
+        _animation.Stop();
         Paint();
     }
 
@@ -162,12 +170,23 @@ public partial class MainWindow
         panel.Children.Add(lines);
         panel.Children.Add(new Border { Height = 1, Background = Ink("Edge"), Margin = new Thickness(8, 4, 8, 5) });
         panel.Children.Add(ButtonRow(IsVisible ? "隐藏状态条" : "显示状态条", () => { dismiss(); ToggleBar(); }, "单击图标"));
-        panel.Children.Add(ButtonRow("隐藏图标", () =>
+        panel.Children.Add(ButtonRow("本次隐藏图标", () =>
         {
             dismiss();
+            _hideTray = true;
             HideBar();
-            if (_tray != null) _tray.Visible = false;
-        }, "重开程序恢复"));
+            Observe(_host, false);
+        }, "重开 Codex 恢复"));
+        bool startup = LoginShortcut.Enabled;
+        panel.Children.Add(ButtonRow("登录后自动运行", () =>
+        {
+            dismiss();
+            try { LoginShortcut.Set(!startup); }
+            catch (Exception ex)
+            {
+                _tray?.ShowBalloonTip(4000, "启动项未更新", ErrorText(ex), Forms.ToolTipIcon.Warning);
+            }
+        }, startup ? "已开启" : "已关闭", startup));
         panel.Children.Add(ButtonRow("退出", () => { dismiss(); Close(); }));
         return new Border
         {

@@ -87,16 +87,13 @@ public partial class MainWindow : Window
     internal void Start()
     {
         InitializeTray();
-        _poll.Start();
         _position.Start();
         _ = Locate();
-        _ = Refresh();
-        if (_pin != null) Reveal(null);
     }
 
     private void ApplyTheme(bool force)
     {
-        bool dark = _prefs.Theme == "深色" || _prefs.Theme != "浅色" && Preferences.SystemDark();
+        bool dark = _prefs.Theme == "深色" || _prefs.Theme != "浅色" && NativeDark();
         if (!force && dark == _dark) return;
         _dark = dark;
         Preferences.ApplyTheme(dark);
@@ -122,7 +119,7 @@ public partial class MainWindow : Window
 
     private async Task Refresh()
     {
-        if (_preview || _closed.IsCancellationRequested) return;
+        if (_preview || !Monitoring || _closed.IsCancellationRequested) return;
         if (_refreshing) { _reread = true; return; }
         _refreshing = true;
         string? pin = _pin, title = _target?.ThreadTitle;
@@ -135,7 +132,7 @@ public partial class MainWindow : Window
                 var sample = current == null ? null : _telemetry.Read(current);
                 return (list, current, mode, sample);
             });
-            if (_closed.IsCancellationRequested || pin != _pin) return;
+            if (_closed.IsCancellationRequested || !Monitoring || pin != _pin || title != _target?.ThreadTitle) return;
             if (_session?.Id != result.current?.Id) Disarm();
             (_sessions, _session, _mode, _reading) = result;
             var now = DateTimeOffset.UtcNow;
@@ -210,9 +207,14 @@ public partial class MainWindow : Window
     private void Paint()
     {
         if (Band == null) return;
-        double width = Width;
+        double width = Math.Round(Width);
         bool narrow = width < 608;
-        bool tiny = width < 466;
+        bool tiny = width < 492;
+        Threshold.Visibility = ShowIf(width >= 350);
+        ProgressGroup.Visibility = ShowIf(width >= 145);
+        Limits.Visibility = ShowIf(width >= 255);
+        More.Visibility = ShowIf(width >= 108);
+        Context.Padding = width < 110 ? new Thickness(0, 4, 0, 4) : new Thickness(7, 4, 4, 4);
         var r = _reading;
         var now = DateTimeOffset.UtcNow;
         var pct = Pct;
@@ -220,7 +222,7 @@ public partial class MainWindow : Window
         var label = _session == null ? (_pin == null ? "等待会话" : "固定会话不可用") :
             (_mode == "已固定" ? "已固定 · " + CurrentName :
              _mode == "窗口会话" ? (_reading?.Busy == true ? "运行中" : "窗口会话") : "最近活动");
-        Current.Visibility = ShowIf(width >= 670);
+        Current.Visibility = ShowIf(width >= 690);
         SessionLabel.Text = label;
         StatusDot.Fill = Ink(_session == null ? "Dim" : _mode == "最近活动" ? "Amber" : r?.Busy == true ? "Active" : "Iris");
         Context.ToolTip = Current.ToolTip = _session == null ? "选择一个本地 Codex 会话" :
@@ -231,7 +233,8 @@ public partial class MainWindow : Window
         Used.Visibility = ShowIf(!tiny);
         Capacity.Text = CardModel.Number(r?.Window);
         Threshold.ToolTip = $"模型窗口 {CardModel.Number(r?.Window)} · 自动压缩阈值 {LimitLabel()}\n点击设置 Codex 用户配置";
-        Rail.Width = tiny ? 48 : narrow ? 72 : width < 710 ? 96 : 120;
+        Rail.Width = width < 255 ? Math.Clamp(width - 126, 16, 88)
+            : width < 350 ? Math.Clamp(width - 214, 25, 84) : tiny ? 48 : narrow ? 72 : width < 710 ? 96 : 120;
         ProgressGroup.Margin = new Thickness(narrow ? 6 : 14, 0, 0, 0);
         Rail.ToolTip = Threshold.ToolTip;
         Fill.Width = r?.Used > 0 && r.Window > 0 ? Math.Max(2, Rail.Width * Math.Min(1, r.Used.Value / (double)r.Window.Value)) : 0;
@@ -269,7 +272,7 @@ public partial class MainWindow : Window
 
     private void Tell(string message, double seconds = 4.5)
     {
-        if (_closed.IsCancellationRequested) return;
+        if (_closed.IsCancellationRequested || !IsVisible || !Monitoring) return;
         Flyout.IsOpen = false;
         _toastTimer.Stop();
         _toastTimer.Interval = TimeSpan.FromSeconds(seconds);

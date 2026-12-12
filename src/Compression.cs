@@ -33,7 +33,7 @@ public partial class MainWindow
             Pct >= 60 ? "立即压缩当前会话" : "点击两次压缩上下文";
         Compact.ToolTip = $"{hint}\n{CurrentName}\n压缩会调用 Codex，可能消耗额度。";
         AutomationProperties.SetName(Compact, hint);
-        if (armed || working) _animation.Start(); else _animation.Stop();
+        if ((armed || working) && IsVisible && Monitoring) _animation.Start(); else _animation.Stop();
     }
 
     private void OnCompact(object sender, RoutedEventArgs e)
@@ -91,6 +91,7 @@ public partial class MainWindow
         }
         catch (Exception ex)
         {
+            if (!Monitoring || !IsVisible) return;
             Start("failed", Compact, "未确认压缩完成", 328);
             Note(Clean(session.Title, 50), "Text");
             Note(ErrorText(ex));

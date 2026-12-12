@@ -65,7 +65,9 @@ internal sealed class Preferences
 {
     private static string FileName => Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "CodexCockpit", "preferences.json");
-    public string Theme { get; set; } = "深色";
+    // Older fixed palette preferences should not lock the new adaptive palette.
+    [System.Text.Json.Serialization.JsonPropertyName("Appearance")]
+    public string Theme { get; set; } = "跟随 Codex";
     public bool Follow { get; set; } = true;
     public bool AlwaysOnTop { get; set; }
     public double Left { get; set; }
@@ -74,7 +76,16 @@ internal sealed class Preferences
 
     public static Preferences Load()
     {
-        try { return JsonSerializer.Deserialize<Preferences>(File.ReadAllText(FileName)) ?? new(); }
+        try
+        {
+            using var source = JsonDocument.Parse(File.ReadAllText(FileName));
+            var prefs = source.RootElement.Deserialize<Preferences>() ?? new();
+            // Version 1.0 stored a fixed screen rectangle even after a single drag.
+            // Its dimensions no longer describe the current editor.
+            if (!source.RootElement.TryGetProperty("Appearance", out _))
+                prefs.Follow = true;
+            return prefs;
+        }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException) { return new(); }
     }
     public void Save()
@@ -107,30 +118,24 @@ internal sealed class Preferences
             brush.Freeze();
             resources[key] = brush;
         }
-        void Gradient(string key, double angle, string dayStart, string dayEnd, string start, string end)
-        {
-            var brush = new LinearGradientBrush(
-                (Color)ColorConverter.ConvertFromString(dark ? start : dayStart),
-                (Color)ColorConverter.ConvertFromString(dark ? end : dayEnd), angle);
-            brush.Freeze();
-            resources[key] = brush;
-        }
-        Gradient("Band", 12, "#F2EDFF", "#F8F7FC", "#302540", "#191720");
-        Gradient("Surface", 65, "#F8F5FF", "#FDFBFF", "#2D233D", "#191720");
-        Gradient("Bar", 0, "#8052DF", "#AD79E8", "#A57CFA", "#D6B1FF");
-        Tone("Edge", "#DBD2ED", "#4B3B63");
-        Tone("Subtle", "#EDE7FA", "#362A4A");
-        Tone("Text", "#201A2C", "#F7F3FF");
-        Tone("Dim", "#655D75", "#C1B7D2");
-        Tone("Chip", "#E7DDF7", "#423353");
-        Tone("Hover", "#DDCFF4", "#493A5F");
-        Tone("Accent", "#6932BB", "#D3ABFF");
-        Tone("Iris", "#5242B1", "#BEB9FF");
-        Tone("Ring", "#6551C8", "#B3A1FC");
-        Tone("Amber", "#894A1E", "#F2C597");
-        Tone("Red", "#B32B60", "#FF93BA");
-        Tone("Active", "#7041C1", "#C49CFF");
-        Tone("Track", "#40644E87", "#57AE97D1");
-        Tone("Knob", "#C0563D72", "#E2C9BADF");
+        // Warm neutrals, with the reference card's terracotta fill and blue plan ring.
+        Tone("Band", "#EFEEEC", "#222220");
+        Tone("Surface", "#FFFFFF", "#242422");
+        Tone("Bar", "#D97757", "#D97757");
+        Tone("Edge", "#DEDCD7", "#3D3C39");
+        Tone("BandEdge", "#E9E7E3", "#2D2D2A");
+        Tone("Subtle", "#F1F0ED", "#32312F");
+        Tone("Text", "#1A1A19", "#F2F1EC");
+        Tone("Dim", "#666666", "#ACABA5");
+        Tone("Chip", "#E4E3DF", "#343331");
+        Tone("Hover", "#DBDAD6", "#41403C");
+        Tone("Accent", "#B65231", "#E88764");
+        Tone("Iris", "#2A4FA3", "#ABC0FF");
+        Tone("Ring", "#6486F0", "#7897FF");
+        Tone("Amber", "#975913", "#E7AF43");
+        Tone("Red", "#C1323A", "#FA7176");
+        Tone("Active", "#49856D", "#7CB99F");
+        Tone("Track", "#43888888", "#44888888");
+        Tone("Knob", "#C470706E", "#DE989893");
     }
 }

@@ -105,8 +105,8 @@ public partial class MainWindow
         Row("外观", () =>
         {
             Start("theme", More, "外观", 214);
-            foreach (var theme in new[] { "系统", "浅色", "深色" })
-                Row(theme == "系统" ? "跟随 Windows" : theme, () =>
+            foreach (var theme in new[] { "跟随 Codex", "浅色", "深色" })
+                Row(theme, () =>
                 {
                     Flyout.IsOpen = false;
                     _prefs.Theme = theme;

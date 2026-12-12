@@ -43,7 +43,8 @@ internal static class Program
             CardModel.Choose([a, b], "missing", "Beta").Session == null &&
             CardModel.Choose([a, b, b with { Id = "c" }], null, "Beta").Mode == "最近活动", "session selection");
         Console.WriteLine("OK  Card metrics, time, colors and session matching");
-        var app = new App();
+        // Pumping the dispatcher in tests must not launch or contact the real tray app.
+        var app = new App { ResourcesOnly = true };
         app.InitializeComponent();
         MainWindow window = null!;
         string? outDir = args.Length == 2 && args[0] == "--render" ? Path.GetFullPath(args[1]) : null;
@@ -54,15 +55,20 @@ internal static class Program
             window = new MainWindow(preview: true) { Width = width };
             window.Preview(a, reading, dark, threshold);
             var root = (Border)window.Content;
-            var size = new Size(width, 44);
+            var size = new Size(width, window.Height);
             root.Measure(size);
             root.Arrange(new Rect(size));
             root.UpdateLayout();
             Check(!window.ShowInTaskbar && !window.IsVisible, "tray only on startup");
-            Check(window.Context.ActualWidth > 0 && window.More.TranslatePoint(new Point(0,0), root).X +
-                window.More.ActualWidth <= width, "UI overflow " + name);
+            foreach (var part in new FrameworkElement[] { window.Context, window.Threshold, window.ProgressGroup, window.Limits, window.More })
+            {
+                if (part.Visibility != Visibility.Visible) continue;
+                var pos = part.TranslatePoint(new Point(0,0), root);
+                Check(part.ActualWidth > 0 && pos.X >= 0 && pos.X + part.ActualWidth <= width + .5 &&
+                    pos.Y + part.ActualHeight <= window.Height + .5, $"overflow {name} at {part.Name} {pos.X + part.ActualWidth}");
+            }
             if (outDir == null) return;
-            var target = new RenderTargetBitmap(width * 2, 88, 192, 192, PixelFormats.Pbgra32);
+            var target = new RenderTargetBitmap(width * 2, (int)window.Height * 2, 192, 192, PixelFormats.Pbgra32);
             target.Render(root);
             var encoder = new PngBitmapEncoder();
             encoder.Frames.Add(BitmapFrame.Create(target));
@@ -72,7 +78,6 @@ internal static class Program
         Render("light", 746, sample, false);
         Check(window.Percent.Text == "27%" && window.QuotaValue.Text == "20%" &&
             window.Compact.IsEnabled, "healthy state");
-        Render("dark", 746, sample, true);
         var panel = window.TrayContent(() => {});
         panel.Measure(new Size(250, double.PositiveInfinity));
         panel.Arrange(new Rect(0, 0, 250, panel.DesiredSize.Height));
@@ -94,7 +99,11 @@ internal static class Program
             using var badge = Badge.Draw(n, 64);
             if (outDir != null) badge.Save(Path.Combine(outDir, $"badge{n}.png"), System.Drawing.Imaging.ImageFormat.Png);
         }
-        Console.WriteLine("OK  Tray-only startup, menu and percentage icons");
+        Render("dark", 746, sample, true);
+        Console.WriteLine("OK  Tray menu and percentage icons");
+        foreach (var n in new[] { 62, 108, 145, 200, 255, 310, 350, 390, 492, 608, 690, 722, 920, 1400 })
+            Render($"width{n}", n, sample with { Used = 258400, Window = 258400, Weekly = sample.Weekly! with { UsedPercent = 100 } }, false);
+        ResizeTests.Run(Check);
         Render("caution", 746, sample with { Used = 343000, Weekly = sample.Weekly! with { UsedPercent = 76 } }, true, 400000);
         Render("critical", 746, sample with { Used = 417000, Weekly = sample.Weekly! with { UsedPercent = 93 } }, false);
         Render("small", 380, sample with { Used = 182000, Window = 258400 }, true);
@@ -110,18 +119,52 @@ internal static class Program
             var tray = new MainWindow(preview: true) { ShowActivated = false, Left = -30000, Top = -30000 };
             tray.Start();
             tray.Preview(a, sample, true, null);
-            Check(tray.TrayVisible && !tray.IsVisible && !tray.ShowInTaskbar, "hidden on startup");
-            tray.ToggleBar();
+            Check(!tray.TrayVisible && !tray.IsVisible && !tray.ShowInTaskbar, "closed on startup");
+            tray.Observe(HostState.Visible, true);
             Check(tray.IsVisible && tray.TrayVisible && !tray.ShowInTaskbar, "show without taskbar button");
             var handle = new System.Windows.Interop.WindowInteropHelper(tray).Handle;
             Check((GetWindowLongPtr(handle, -20).ToInt64() & 0x40080) == 0x80, "tool window without WS_EX_APPWINDOW");
+            foreach (int width in new[] { 1062, 746, 690, 608, 492, 350, 260, 175, 355, 715, 1080 })
+            {
+                tray.Width = width;
+                var wait = System.Diagnostics.Stopwatch.StartNew();
+                do
+                {
+                    tray.Dispatcher.Invoke(() => tray.UpdateLayout(), System.Windows.Threading.DispatcherPriority.ApplicationIdle);
+                    if (Math.Abs(tray.ActualWidth - width) < 1) break;
+                    System.Threading.Thread.Sleep(5);
+                } while (wait.ElapsedMilliseconds < 800);
+                Check(Math.Abs(tray.ActualWidth - width) < 1, $"resize frame {width}/{tray.ActualWidth}");
+                var end = tray.More.TranslatePoint(new Point(tray.More.ActualWidth,0), tray);
+                Check(end.X <= tray.ActualWidth && end.X > tray.ActualWidth - 20,
+                    $"live resize from same window: right edge {end.X}, frame {tray.ActualWidth}");
+                Check((tray.Threshold.Visibility == Visibility.Visible) == (width >= 350), $"resize capacity visibility {width}/{tray.Width} {tray.Threshold.Visibility}");
+                Check((tray.Current.Visibility == Visibility.Visible) == (width >= 690), $"resize center visibility {width}/{tray.Width} {tray.Current.Visibility}");
+            }
+            Console.WriteLine("OK  Live WPF resize from 1062 to 175 DIPs and back to 1080");
             tray.ToggleBar();
             Check(!tray.IsVisible && tray.TrayVisible, "hide");
+            tray.Observe(HostState.Visible, true);
+            Check(!tray.IsVisible && tray.TrayVisible, "manual hide remains");
+            tray.Observe(HostState.Closed, false);
+            tray.Reveal(null);
+            Check(!tray.IsVisible && !tray.TrayVisible, "don't display without host");
+            tray.Observe(HostState.Visible, true);
+            Check(tray.IsVisible && tray.TrayVisible, "auto show on new open");
+            tray.Observe(HostState.Minimized, false);
+            Check(!tray.IsVisible && !tray.TrayVisible, "disappear on minimize");
+            tray.Observe(HostState.Visible, true);
+            Check(tray.IsVisible && tray.TrayVisible, "auto show on restore");
             var entries = ((StackPanel)tray.TrayContent(() => {}).Child).Children.OfType<Button>().ToArray();
             entries[1].RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             Check(!tray.IsVisible && !tray.TrayVisible, "hide tray icon");
+            tray.Observe(HostState.Visible, true);
+            Check(!tray.IsVisible && !tray.TrayVisible, "no reappearing after user hide");
             tray.Reveal(null);
             Check(tray.IsVisible && tray.TrayVisible && !tray.ShowInTaskbar, "restore on second launch");
+            tray.Observe(HostState.Closed, false);
+            Check(!tray.IsVisible && !tray.TrayVisible, "disappear on close");
+            tray.Observe(HostState.Visible, true);
             tray.Close();
             Check(!tray.TrayVisible, "remove on exit");
             Console.WriteLine("OK  Real Windows tray lifecycle, restore and native window flags");
