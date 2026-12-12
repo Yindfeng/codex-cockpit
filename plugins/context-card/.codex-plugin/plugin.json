@@ -1,0 +1,18 @@
+{
+  "name": "context-card",
+  "version": "1.0.0",
+  "description": "在 Windows 上跟随 Codex 输入框，显示上下文用量、压缩控制和账户额度。",
+  "license": "MIT",
+  "hooks": "./hooks/hooks.json",
+  "skills": "./skills/",
+  "interface": {
+    "displayName": "Codex Cockpit",
+    "shortDescription": "会话上下文和额度状态条 · Windows",
+    "longDescription": "本地运行的独立状态条，可随输入框移动。启用并审核会话启动钩子后自动打开，也可以单独运行。",
+    "category": "Productivity",
+    "defaultPrompt": [
+      "打开 Codex Cockpit，固定显示本次会话的上下文用量。"
+    ],
+    "brandColor": "#9564DF"
+  }
+}

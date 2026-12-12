@@ -1,0 +1,20 @@
+{
+  "name": "codex-cockpit-local",
+  "interface": {
+    "displayName": "Codex Cockpit · 本地"
+  },
+  "plugins": [
+    {
+      "name": "context-card",
+      "source": {
+        "source": "local",
+        "path": "./plugins/context-card"
+      },
+      "policy": {
+        "installation": "AVAILABLE",
+        "authentication": "ON_INSTALL"
+      },
+      "category": "Productivity"
+    }
+  ]
+}

@@ -1,0 +1,103 @@
+<Window x:Class="CodexCockpit.MainWindow"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:local="clr-namespace:CodexCockpit"
+    Title="Codex Cockpit" Width="760" Height="44" MinWidth="366"
+    WindowStyle="None" ResizeMode="NoResize" AllowsTransparency="True"
+    Background="Transparent" ShowActivated="False" ShowInTaskbar="False" WindowStartupLocation="Manual"
+    FontFamily="Segoe UI, Microsoft YaHei UI" FontSize="14" Foreground="{DynamicResource Text}"
+    UseLayoutRounding="True" TextOptions.TextFormattingMode="Display"
+    KeyboardNavigation.TabNavigation="Cycle" PreviewKeyDown="OnKey"
+    ToolTipService.InitialShowDelay="350">
+    <Border x:Name="Band" Background="{DynamicResource Band}" CornerRadius="12"
+            BorderBrush="{DynamicResource Edge}" BorderThickness="1"
+            MouseLeftButtonDown="BeginDrag" MouseRightButtonUp="OpenOptions">
+        <Grid Margin="7,0,6,0" VerticalAlignment="Center">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="Auto"/>
+                <ColumnDefinition Width="Auto"/>
+                <ColumnDefinition Width="Auto"/>
+                <ColumnDefinition Width="*"/>
+                <ColumnDefinition Width="Auto"/>
+                <ColumnDefinition Width="Auto"/>
+            </Grid.ColumnDefinitions>
+            <Button x:Name="Context" Padding="7,4,4,4" Click="OpenSessions" AutomationProperties.Name="上下文和会话">
+                <StackPanel Orientation="Horizontal">
+                    <TextBlock x:Name="Percent" FontWeight="Bold" Text="—" Foreground="{DynamicResource Accent}"/>
+                    <TextBlock x:Name="Used" Margin="13,0,0,0" Text="— /" Foreground="{DynamicResource Dim}"/>
+                </StackPanel>
+            </Button>
+            <Button x:Name="Threshold" Grid.Column="1" Background="{DynamicResource Chip}" Padding="7,1,6,2"
+                    Click="OpenThreshold" AutomationProperties.Name="自动压缩阈值">
+                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                    <TextBlock x:Name="Capacity" Text="—"/>
+                    <Path Data="M 0 0 L 4 3.5 L 8 0" Stroke="{DynamicResource Dim}" StrokeThickness="1.5"
+                          StrokeLineJoin="Round" Margin="6,3,1,0" VerticalAlignment="Center"/>
+                </StackPanel>
+            </Button>
+            <StackPanel x:Name="ProgressGroup" Grid.Column="2" Orientation="Horizontal" Margin="14,0,0,0">
+                <Grid x:Name="Rail" Width="120" VerticalAlignment="Center" Height="14" Background="Transparent">
+                    <Border Height="6" Background="{DynamicResource Track}" CornerRadius="3"/>
+                    <Border Height="6" x:Name="Fill" HorizontalAlignment="Left" Width="0" CornerRadius="3"/>
+                    <Border x:Name="Marker" Width="2" Height="12" HorizontalAlignment="Left" Background="{DynamicResource Dim}"
+                            CornerRadius="1" Visibility="Collapsed"/>
+                </Grid>
+                <Button x:Name="Compact" Click="OnCompact" Margin="-9,0,0,0" Padding="3,4"
+                        AutomationProperties.Name="压缩上下文" ToolTipService.ShowOnDisabled="True">
+                    <local:Dial x:Name="Knob" Width="21" Height="21"/>
+                </Button>
+            </StackPanel>
+            <Grid Grid.Column="3" Background="Transparent" Cursor="SizeAll" ToolTip="拖动可自由摆放 · 右键打开菜单">
+                <Button x:Name="Current" MaxWidth="220" Margin="12,0" HorizontalAlignment="Center"
+                        Click="OpenSessions" FontSize="12" Padding="7,4" AutomationProperties.Name="切换会话">
+                    <Grid>
+                        <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition/></Grid.ColumnDefinitions>
+                        <Ellipse x:Name="StatusDot" Width="6" Height="6" Margin="0,0,7,0" Fill="{DynamicResource Dim}"/>
+                        <TextBlock Grid.Column="1" x:Name="SessionLabel" Foreground="{DynamicResource Dim}"
+                                   TextTrimming="CharacterEllipsis" Text="正在读取"/>
+                    </Grid>
+                </Button>
+            </Grid>
+            <Button x:Name="Limits" Grid.Column="4" Padding="5,4" Click="OpenLimits"
+                    AutomationProperties.Name="账户用量和重置时间">
+                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                    <local:Dial x:Name="Ring" Width="17" Height="17" Margin="0,0,6,0"/>
+                    <TextBlock x:Name="QuotaLabel" Foreground="{DynamicResource Dim}" Text="每周" Margin="0,0,6,0"/>
+                    <TextBlock x:Name="QuotaValue" FontWeight="Bold" Foreground="{DynamicResource Iris}" Text="—"/>
+                    <StackPanel x:Name="Reset" Orientation="Horizontal" Margin="8,0,0,0">
+                        <Path Data="M2 1V5H6 M2 5A6.3 6.3 0 1 1 1.5 10" VerticalAlignment="Center"
+                              StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"
+                              Stroke="{DynamicResource Dim}" StrokeThickness="1.4" Margin="0,0,5,0"/>
+                        <TextBlock x:Name="Countdown" Foreground="{DynamicResource Dim}"/>
+                    </StackPanel>
+                </StackPanel>
+            </Button>
+            <Button x:Name="More" Grid.Column="5" Padding="6,10" Click="OpenOptions"
+                    AutomationProperties.Name="更多选项" ToolTip="显示、位置和退出">
+                <StackPanel Orientation="Horizontal">
+                    <Ellipse Width="3" Height="3" Fill="{DynamicResource Dim}"/>
+                    <Ellipse Width="3" Height="3" Fill="{DynamicResource Dim}" Margin="3,0"/>
+                    <Ellipse Width="3" Height="3" Fill="{DynamicResource Dim}"/>
+                </StackPanel>
+            </Button>
+            <Popup Name="Flyout" Placement="Top" StaysOpen="False" AllowsTransparency="True" PopupAnimation="Fade">
+                <Border x:Name="Sheet" CornerRadius="13" Background="{DynamicResource Surface}" BorderThickness="1"
+                        BorderBrush="{DynamicResource Edge}" Margin="10" Padding="12,11,12,12"
+                        TextElement.Foreground="{DynamicResource Text}" TextElement.FontSize="13"
+                        KeyboardNavigation.TabNavigation="Cycle" PreviewKeyDown="OnKey">
+                    <Border.Effect>
+                        <DropShadowEffect Color="Black" BlurRadius="12" Opacity="0.22" ShadowDepth="2"/>
+                    </Border.Effect>
+                    <StackPanel x:Name="Body"/>
+                </Border>
+            </Popup>
+            <Popup x:Name="Toast" PlacementTarget="{Binding ElementName=Band}" Placement="Top"
+                   AllowsTransparency="True" PopupAnimation="Fade" StaysOpen="True">
+                <Border Background="{DynamicResource Surface}" BorderBrush="{DynamicResource Edge}"
+                        BorderThickness="1" CornerRadius="10" Padding="14,9" Margin="4,7">
+                    <TextBlock x:Name="Notice" Foreground="{DynamicResource Text}" TextWrapping="Wrap" MaxWidth="360" FontSize="13"/>
+                </Border>
+            </Popup>
+        </Grid>
+    </Border>
+</Window>

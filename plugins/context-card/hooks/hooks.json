@@ -1,0 +1,18 @@
+{
+  "hooks": {
+    "SessionStart": [
+      {
+        "matcher": "^(startup|resume|fork)$",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "true",
+            "commandWindows": "powershell.exe -NoLogo -NonInteractive -NoProfile -WindowStyle Hidden -Command \"Start-Process -FilePath ([System.IO.Path]::Combine([Environment]::GetEnvironmentVariable('PLUGIN_ROOT'), 'CodexCockpit.exe')) -WorkingDirectory ([Environment]::GetEnvironmentVariable('PLUGIN_ROOT')) -ArgumentList '--from-hook'\"",
+            "timeout": 8,
+            "statusMessage": "启动 Codex Cockpit"
+          }
+        ]
+      }
+    ]
+  }
+}
