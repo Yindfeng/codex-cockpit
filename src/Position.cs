@@ -15,6 +15,8 @@ public partial class MainWindow
         int x, int y, int width, int height, uint flags);
 
     private DockTarget? _target;
+    private readonly ModelPicker? _picker;
+    private bool _pickerOpen;
     private bool _locating, _dragging, _hideBar, _hideTray;
     private long _showUntil, _nextProbe, _lastMeasured;
     private double _measuredScale = 1;
@@ -46,9 +48,10 @@ public partial class MainWindow
         var input = _target?.Composer;
         return System.Text.Json.JsonSerializer.Serialize(new
         {
-            version = "1.2.0", host = _host.ToString(), tray = TrayVisible, bar = IsVisible && Opacity > 0,
+            version = "1.2.1", host = _host.ToString(), tray = TrayVisible, bar = IsVisible && Opacity > 0,
             taskbar = ShowInTaskbar, theme = _dark ? "dark" : "light", mode = _prefs.Theme,
             follows = _prefs.Follow, withCodex = CodexLaunch.Enabled, telemetry = _reading?.Used.HasValue == true,
+            pickerDetected = _picker?.Attached == true, pickerOpen = _pickerOpen,
             foreground = _frame?.Handle == GetForegroundWindow(), scale = _measuredScale,
             barRect = new[] { box.Left, box.Top, box.Right - box.Left, box.Bottom - box.Top },
             inputRect = input is { } c ? new[] { c.Left, c.Top, c.Width, c.Height } : null
@@ -83,6 +86,26 @@ public partial class MainWindow
         _ = Refresh();
     }
 
+    internal void SetPickerOpen(bool open)
+    {
+        if (_pickerOpen == open || !Monitoring) return;
+        _pickerOpen = open;
+        if (open)
+        {
+            if (IsVisible) Conceal();
+            return;
+        }
+        // Let the usual focus, manual hide and layout rules decide whether to show again.
+        if (_preview) Observe(_host, true);
+        else { _nextProbe = 0; _ = Locate(); }
+    }
+
+    private void ClearPicker()
+    {
+        _picker?.Track(null);
+        _pickerOpen = false;
+    }
+
     // A user can hide the bar until the next Codex launch. Minimizing never
     // converts that choice into a permanent preference.
     internal void Observe(HostState state, bool foreground)
@@ -110,6 +133,7 @@ public partial class MainWindow
             ? 120 : present ? 420 : _lifetime.NextCheck(Environment.TickCount64));
         if (!tray)
         {
+            ClearPicker();
             _poll.Stop();
             _animation.Stop();
             _trayPanel?.Close();
@@ -122,7 +146,8 @@ public partial class MainWindow
             _poll.Start();
             _ = Refresh();
         }
-        bool show = tray && !_hideBar && (foreground || _prefs.AlwaysOnTop || Environment.TickCount64 < _showUntil);
+        bool show = tray && !_hideBar && !_pickerOpen &&
+            (foreground || _prefs.AlwaysOnTop || Environment.TickCount64 < _showUntil);
         if (!show)
         {
             if (IsVisible) Conceal();
@@ -142,6 +167,7 @@ public partial class MainWindow
         if (_preview || _closed.IsCancellationRequested) return;
         var (state, frame) = Anchor.Snapshot();
         bool changedFrame = frame?.Window != _frame?.Window || frame?.Handle != _frame?.Handle;
+        if (frame?.Handle != _frame?.Handle) ClearPicker();
         if (changedFrame && Flyout.IsOpen) Flyout.IsOpen = false;
         _frame = frame;
         var active = GetForegroundWindow();
@@ -164,6 +190,9 @@ public partial class MainWindow
                 _frame?.Handle != host.Handle || _frame.Window != host.Window) return;
             if (host.Composer == null && _target?.Handle == host.Handle && Environment.TickCount64 - _lastMeasured < 850)
                 return;
+            // Keep a valid selector across short layout stalls, including the opening animation.
+            if (host.ComposerControls != null) _picker?.Track(host.ComposerControls);
+            else if (Environment.TickCount64 - _lastMeasured > 2500 && !_pickerOpen) ClearPicker();
             bool changed = host.ThreadTitle != _target?.ThreadTitle;
             _target = host;
             if (host.Composer != null)

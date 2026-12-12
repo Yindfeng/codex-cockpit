@@ -9,7 +9,10 @@ using System.Windows.Automation;
 namespace CodexCockpit;
 
 /// <summary>All rectangles are physical screen pixels, including on mixed-DPI desktops.</summary>
-public sealed record DockTarget(IntPtr Handle, Rect Window, Rect? Composer, string? ThreadTitle);
+public sealed record DockTarget(IntPtr Handle, Rect Window, Rect? Composer, string? ThreadTitle)
+{
+    internal AutomationElement? ComposerControls { get; init; }
+}
 
 public enum HostState { Closed, Minimized, Visible }
 
@@ -160,7 +163,11 @@ public static class Anchor
         var outer = nodes.Parent?.Current.BoundingRectangle ?? Rect.Empty;
         if (ComposerBounds(host.Window, field, outer, scale) is not { } box) return null;
         string? title = nodes.Title is { } button && !button.Current.IsOffscreen ? button.Current.Name.Trim() : null;
-        return host with { ThreadTitle = string.IsNullOrWhiteSpace(title) ? null : title, Composer = box };
+        return host with
+        {
+            ThreadTitle = string.IsNullOrWhiteSpace(title) ? null : title,
+            Composer = box, ComposerControls = nodes.Parent
+        };
     }
 
     /// <summary>Call from a worker. A slow accessibility provider must never stall tracking.</summary>

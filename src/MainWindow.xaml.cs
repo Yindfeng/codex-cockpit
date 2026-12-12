@@ -58,6 +58,14 @@ public partial class MainWindow : Window
         ApplyTheme(true);
         InitializeComponent();
         InitialPosition();
+        if (!preview)
+        {
+            _picker = new ModelPicker(open => Dispatcher.BeginInvoke(DispatcherPriority.Input, () =>
+            {
+                if (!_closed.IsCancellationRequested && _picker?.Open == open)
+                    SetPickerOpen(open);
+            }));
+        }
         _poll.Tick += (_, _) => { ApplyTheme(false); _ = Refresh(); };
         _animation.Tick += (_, _) => DrawKnob();
         _position.Tick += (_, _) => _ = Locate();
@@ -74,6 +82,7 @@ public partial class MainWindow : Window
         };
         Closed += (_, _) =>
         {
+            _picker?.Dispose();
             DisposeTray();
             _closed.Cancel();
             _poll.Stop();

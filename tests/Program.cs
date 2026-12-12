@@ -105,6 +105,18 @@ internal static class Program
             Render($"width{n}", n, sample with { Used = 258400, Window = 258400, Weekly = sample.Weekly! with { UsedPercent = 100 } }, false);
         ResizeTests.Run(Check);
         HostLifetimeTests.Run();
+        Check(ModelPicker.IsModelLabel("选择 ChatGPT 模型") && ModelPicker.IsModelLabel("Select a model") &&
+            !ModelPicker.IsModelLabel("添加文件") && !ModelPicker.IsModelLabel("Send"), "recognize only the model selector");
+        var picker = new PickerTransition();
+        Check(!picker.Sample(false, null, 0) && picker.Sample(false, true, 1), "immediate open");
+        Check(picker.Sample(true, true, 50000), "no fixed timeout on an open picker");
+        Check(picker.Sample(true, false, 50001) && picker.Sample(true, true, 50060), "avoid flicker between panels");
+        Check(picker.Sample(true, null, 50100) && picker.Sample(true, null, 50600) &&
+            picker.Sample(true, true, 50601), "tolerate temporary selector replacement");
+        Check(picker.Sample(true, false, 50700) && !picker.Sample(true, false, 50800), "settled close");
+        Check(picker.Sample(false, true, 51000) && picker.Sample(true, null, 52000) &&
+            !picker.Sample(true, null, 52900), "recover after selector removal");
+        Console.WriteLine("OK  Model picker identification, hold through submenu and temporary loss, restore");
         LaunchTests.Run(Check, args.Contains("--validate-launch"));
         JointLaunchTests.Run();
         Render("caution", 746, sample with { Used = 343000, Weekly = sample.Weekly! with { UsedPercent = 76 } }, true, 400000);
@@ -116,6 +128,11 @@ internal static class Program
         Render("working", 746, sample with { Compacting = true }, true);
         Check(!window.Compact.IsEnabled, "already compacting");
         Console.WriteLine("OK  WPF light/dark, compact widths and disabled states");
+        if (args.Contains("--picker-test"))
+        {
+            app.ShutdownMode = ShutdownMode.OnExplicitShutdown;
+            PickerIntegrationTests.Run();
+        }
         if (args.Contains("--tray-test"))
         {
             app.ShutdownMode = ShutdownMode.OnExplicitShutdown;
@@ -145,8 +162,18 @@ internal static class Program
                 Check((tray.Current.Visibility == Visibility.Visible) == (width >= 690), $"resize center visibility {width}/{tray.Width} {tray.Current.Visibility}");
             }
             Console.WriteLine("OK  Live WPF resize from 1062 to 175 DIPs and back to 1080");
+            tray.SetPickerOpen(true);
+            Check(!tray.IsVisible && tray.TrayVisible, "model picker leaves tray available");
+            tray.Observe(HostState.Visible, true);
+            tray.Reveal(null);
+            Check(!tray.IsVisible && tray.TrayVisible, "model picker beats focus and force reveal");
+            tray.SetPickerOpen(false);
+            Check(tray.IsVisible && tray.TrayVisible, "restore on model selector close");
             tray.ToggleBar();
             Check(!tray.IsVisible && tray.TrayVisible, "hide");
+            tray.SetPickerOpen(true);
+            tray.SetPickerOpen(false);
+            Check(!tray.IsVisible && tray.TrayVisible, "selection respects manual hide");
             tray.Observe(HostState.Visible, true);
             Check(!tray.IsVisible && tray.TrayVisible, "manual hide remains");
             tray.Observe(HostState.Closed, false);
@@ -154,12 +181,15 @@ internal static class Program
             Check(!tray.IsVisible && !tray.TrayVisible, "don't display without host");
             tray.Observe(HostState.Visible, true);
             Check(tray.IsVisible && tray.TrayVisible, "auto show on new open");
+            tray.SetPickerOpen(true);
             tray.Observe(HostState.Minimized, false);
             Check(!tray.IsVisible && !tray.TrayVisible, "disappear on minimize");
             tray.Observe(HostState.Visible, true);
             Check(tray.IsVisible && tray.TrayVisible, "auto show on restore");
             var entries = ((StackPanel)tray.TrayContent(() => {}).Child).Children.OfType<Button>().ToArray();
             entries[1].RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            tray.SetPickerOpen(true);
+            tray.SetPickerOpen(false);
             Check(!tray.IsVisible && !tray.TrayVisible, "hide tray icon");
             tray.Observe(HostState.Visible, true);
             Check(!tray.IsVisible && !tray.TrayVisible, "no reappearing after user hide");
