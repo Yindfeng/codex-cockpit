@@ -20,12 +20,22 @@ public partial class App : Application
         base.OnStartup(e);
         string? thread = e.Args.Length == 2 && e.Args[0] == "--thread" &&
                          Guid.TryParse(e.Args[1], out var guid) ? guid.ToString() : null;
-        bool hook = Array.IndexOf(e.Args, "--from-hook") >= 0 || Array.IndexOf(e.Args, "--watch") >= 0;
         string? command = e.Args.Length == 1 ? e.Args[0] : null;
-        if (command is "--enable-autostart" or "--disable-autostart")
+        bool hook = command is "--from-hook" or CodexLaunch.Argument;
+        if (command == "--open-codex")
         {
-            try { LoginShortcut.Set(command == "--enable-autostart"); Shutdown(); }
-            catch (Exception ex) { Console.Error.WriteLine(ex.Message); Shutdown(1); }
+            try { JointLaunch.OpenCodex(); }
+            catch (Exception ex)
+            {
+                MessageBox.Show("无法打开 Codex。\n" + ex.Message, "Codex Cockpit", MessageBoxButton.OK, MessageBoxImage.Warning);
+                Shutdown(1);
+                return;
+            }
+        }
+        else if (e.Args.Length != 0 && !hook && thread == null && command is not ("--status" or "--quit"))
+        {
+            // Older releases installed a login shortcut with an obsolete argument.
+            Shutdown(2);
             return;
         }
         _mutex = new Mutex(true, @"Local\" + Instance, out bool first);

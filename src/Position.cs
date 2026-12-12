@@ -20,6 +20,7 @@ public partial class MainWindow
     private double _measuredScale = 1;
     private DockTarget? _frame;
     private HostState _host = HostState.Closed;
+    private readonly HostLifetime _lifetime = new(Environment.TickCount64);
     private bool Monitoring => _host == HostState.Visible && !_hideTray;
 
     [DllImport("dwmapi.dll")]
@@ -45,9 +46,9 @@ public partial class MainWindow
         var input = _target?.Composer;
         return System.Text.Json.JsonSerializer.Serialize(new
         {
-            version = "1.1.0", host = _host.ToString(), tray = TrayVisible, bar = IsVisible && Opacity > 0,
+            version = "1.2.0", host = _host.ToString(), tray = TrayVisible, bar = IsVisible && Opacity > 0,
             taskbar = ShowInTaskbar, theme = _dark ? "dark" : "light", mode = _prefs.Theme,
-            follows = _prefs.Follow, login = LoginShortcut.Enabled, telemetry = _reading?.Used.HasValue == true,
+            follows = _prefs.Follow, withCodex = CodexLaunch.Enabled, telemetry = _reading?.Used.HasValue == true,
             foreground = _frame?.Handle == GetForegroundWindow(), scale = _measuredScale,
             barRect = new[] { box.Left, box.Top, box.Right - box.Left, box.Bottom - box.Top },
             inputRect = input is { } c ? new[] { c.Left, c.Top, c.Width, c.Height } : null
@@ -106,7 +107,7 @@ public partial class MainWindow
         }
         bool tray = present && !_hideTray;
         _position.Interval = TimeSpan.FromMilliseconds(present && (foreground || _prefs.AlwaysOnTop) && tray
-            ? 120 : present ? 420 : 950);
+            ? 120 : present ? 420 : _lifetime.NextCheck(Environment.TickCount64));
         if (!tray)
         {
             _poll.Stop();
@@ -145,7 +146,10 @@ public partial class MainWindow
         _frame = frame;
         var active = GetForegroundWindow();
         bool foreground = frame != null && (active == frame.Handle || IsActive || Flyout.IsOpen || _trayPanel?.IsActive == true);
+        bool exit = _lifetime.ShouldExit(state, Environment.TickCount64,
+            Acting || _dragging || ComponentDispatcher.IsThreadModal);
         Observe(state, foreground);
+        if (exit) { Close(); return; }
         if (frame == null || !Monitoring || _dragging) return;
         double scale = Math.Clamp(GetDpiForWindow(frame.Handle) / 96d, 1, 5);
         if (changedFrame) { _nextProbe = 0; ApplyTheme(false); }

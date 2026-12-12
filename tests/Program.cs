@@ -104,6 +104,9 @@ internal static class Program
         foreach (var n in new[] { 62, 108, 145, 200, 255, 310, 350, 390, 492, 608, 690, 722, 920, 1400 })
             Render($"width{n}", n, sample with { Used = 258400, Window = 258400, Weekly = sample.Weekly! with { UsedPercent = 100 } }, false);
         ResizeTests.Run(Check);
+        HostLifetimeTests.Run();
+        LaunchTests.Run(Check, args.Contains("--validate-launch"));
+        JointLaunchTests.Run();
         Render("caution", 746, sample with { Used = 343000, Weekly = sample.Weekly! with { UsedPercent = 76 } }, true, 400000);
         Render("critical", 746, sample with { Used = 417000, Weekly = sample.Weekly! with { UsedPercent = 93 } }, false);
         Render("small", 380, sample with { Used = 182000, Window = 258400 }, true);

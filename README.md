@@ -8,16 +8,24 @@
 
 ## 开始使用
 
-1. 下载 [Windows x64 发行包](https://github.com/Yindfeng/codex-cockpit/releases/latest)，解压到固定位置，双击 `CodexCockpit.exe`。
-2. 打开 Codex 桌面端。状态条会出现在输入框上方，托盘数字显示上下文占用百分比。找不到图标时可查看右下角的 **∧**。
-3. 想在重启电脑后继续自动显示，右键托盘图标打开 **登录后自动运行**。这个开关只管理当前 Windows 用户启动文件夹中的 `Codex Cockpit.lnk`。关闭它即可移除快捷方式，移动或删除程序前请先关闭它。
+1. 下载 [Windows x64 发行包](https://github.com/Yindfeng/codex-cockpit/releases/latest)，解压到固定位置。
+2. 打开 Codex 桌面端，再双击 `CodexCockpit.exe`。状态条会出现在输入框上方，系统托盘中的数字代表上下文占用百分比。找不到图标时可查看右下角的 **∧**。
+3. 想让它以后跟着 Codex 一起打开，在状态条的 **…** 菜单或托盘图标的右键菜单打开 **随 Codex 启动**。默认关闭，随时可以在同一处取消。
 
 需要 Windows x64、[.NET 10 桌面运行时](https://dotnet.microsoft.com/download/dotnet/10.0) 和有本地会话记录的 Codex 桌面端。账户查询、配置及手动压缩需要桌面版附带的 CLI 或 PATH 中的 `codex.exe`。可直接运行，无需安装插件。
 
+## 随 Codex 启动
+
+开启后，Windows 在当前用户成功打开 Codex 时启动状态条。这个功能不添加开机或登录启动项。关闭最后一个 Codex 窗口后，状态条和图标立即隐藏，约 3 秒后程序退出。正在操作时会等待操作结束。单独运行状态条时，若 25 秒内没有检测到 Codex 窗口，程序也会退出。
+
+- 适用于从开始菜单等入口激活的 Windows 打包版 Codex。启用时会检查当前用户已有的 Codex 激活记录，并创建名为 `Codex Cockpit - <用户 SID>` 的[事件触发任务](https://learn.microsoft.com/en-us/windows/win32/taskschd/eventtrigger-subscription)。仅匹配 `Microsoft-Windows-TWinUI/Operational` 中应用 ID 为 `OpenAI.Codex_2p2nqsd0c76g0!App`、结果成功的 1621 事件。任务以当前登录用户的普通权限运行。关闭开关会删除该任务。
+- 直接运行应用内部的可执行文件、从后台恢复或其他安装渠道可能不产生这个事件。若系统没有对应事件或禁止创建任务，可按提示自行选择创建 **Codex + Cockpit** 桌面快捷方式，之后从这个快捷方式同时打开两者。该方式需要已安装上述打包版。也可使用下方的会话插件。
+- 移动或删除程序前，请先关闭开关并退出。如果曾用 v1.1.0 开启过「登录后自动运行」，请在旧版中先取消，或在 `shell:startup` 里删除旧的 `Codex Cockpit.lnk`。新版不接管旧快捷方式。
+
 ## 显示规则
 
-- Codex 回到前台时自动展开，切到其他程序时默认收起状态条。最小化或关闭 Codex 后，状态条和图标都消失，后台只检查窗口状态，暂停会话和额度轮询。
-- 单击图标可主动收起或展开。右键选择 **本次隐藏图标** 后，重开 Codex 或再次运行程序恢复。选择 **退出** 则会停止后台程序。
+- Codex 回到前台时自动展开，切到其他程序时默认收起状态条。最小化后隐藏状态条和图标，暂停会话和额度轮询，恢复窗口时自动显示。
+- 选择 **隐藏到托盘** 后，左键单击托盘里的数字图标即可恢复。若选择了 **本次隐藏图标**，再双击一次程序即可恢复。选择 **退出** 会结束本次运行，保留「随 Codex 启动」的设置。
 - 默认使用 Codex 窗口上报的深浅外观，读不到时跟随 Windows。若自定义配色和窗口边框不同，可在 **… → 外观** 手动选择浅色或深色。
 - 窗口大小、侧边栏或显示器缩放变化后，按输入框的实际边缘重新定位。宽度不足时逐步收起倒计时、会话名称和 token 数值，仍可在更多菜单中查看。输入框上方没有足够空间时暂时隐藏。
 
@@ -51,7 +59,7 @@
 
 ## 可选的 Codex 插件
 
-仅想手动打开托盘图标时，跳过本节。除了使用登录启动项，也可以在本地 Codex 会话启动或恢复时自动启动程序。下载完整源码并构建，或使用发行包内的 `marketplace` 目录。将市场目录放在固定位置，在包含 `.agents` 和 `plugins` 的目录执行以下命令。
+这个可选插件在本地 Codex 会话启动或恢复时运行，和「随 Codex 启动」开关相互独立。只需打开桌面端时联动的用户可以跳过本节。下载完整源码并构建，或使用发行包内的 `marketplace` 目录。将市场目录放在固定位置，在包含 `.agents` 和 `plugins` 的目录执行以下命令。
 
 ```powershell
 codex plugin marketplace add .
@@ -72,7 +80,9 @@ codex plugin add context-card@codex-cockpit-local
 
 构建脚本执行合成会话、RPC 协议、界面渲染及托盘图标测试，并发布依赖桌面运行时的单文件程序。`--tray-test` 额外验证 Windows 原生窗口标志、连续缩放、自动显示、手动隐藏、恢复及退出。测试使用模拟数据，不改写真实 Codex 配置或会话。
 
-命令行支持 `--watch` 在后台等待 Codex，`--enable-autostart` 和 `--disable-autostart` 管理当前用户的登录快捷方式，`--status` 输出本机诊断信息，`--quit` 请求已有实例退出。更新时先退出旧版再替换文件。
+附加参数 `--validate-launch` 会让测试程序调用 Windows [只验证任务定义](https://learn.microsoft.com/en-us/windows/win32/taskschd/taskfolder-registertaskdefinition)，并检查本机能否匹配 Codex 激活记录。测试不会安装任务。
+
+主程序的 `--status` 输出本机诊断信息，`--quit` 请求已有实例退出，`--open-codex` 同时打开打包版 Codex 与状态条。更新前请先退出旧版。
 
 ## 来源
 

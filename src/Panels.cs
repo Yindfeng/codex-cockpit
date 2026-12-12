@@ -115,6 +115,7 @@ public partial class MainWindow
                 }, null, theme == _prefs.Theme);
             Present();
         }, _prefs.Theme + "   ›");
+        Body.Children.Add(LaunchButton(() => Flyout.IsOpen = false));
         Line();
         Row("隐藏到托盘", HideBar);
         Row("退出程序", () => { Flyout.IsOpen = false; Close(); }, "Alt + F4");

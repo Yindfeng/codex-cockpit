@@ -176,17 +176,8 @@ public partial class MainWindow
             _hideTray = true;
             HideBar();
             Observe(_host, false);
-        }, "重开 Codex 恢复"));
-        bool startup = LoginShortcut.Enabled;
-        panel.Children.Add(ButtonRow("登录后自动运行", () =>
-        {
-            dismiss();
-            try { LoginShortcut.Set(!startup); }
-            catch (Exception ex)
-            {
-                _tray?.ShowBalloonTip(4000, "启动项未更新", ErrorText(ex), Forms.ToolTipIcon.Warning);
-            }
-        }, startup ? "已开启" : "已关闭", startup));
+        }, "再运行程序恢复"));
+        panel.Children.Add(LaunchButton(dismiss));
         panel.Children.Add(ButtonRow("退出", () => { dismiss(); Close(); }));
         return new Border
         {
@@ -194,6 +185,48 @@ public partial class MainWindow
             BorderBrush = Ink("Edge"), Background = Ink("Surface"), Padding = new Thickness(8),
             Child = panel
         };
+    }
+
+    private bool _launchDialog;
+
+    private Button LaunchButton(Action dismiss)
+    {
+        bool enabled = !_preview && CodexLaunch.Enabled;
+        var button = ButtonRow("随 Codex 启动", () =>
+        {
+            dismiss();
+            if (_preview || Acting) return;
+            _launchDialog = true;
+            try
+            {
+                CodexLaunch.Set(!enabled);
+                string result = enabled ? "已关闭随 Codex 启动" : "下次打开 Codex 时自动启动";
+                if (IsVisible) Tell(result);
+                else _tray?.ShowBalloonTip(2800, "Codex Cockpit", result, Forms.ToolTipIcon.Info);
+            }
+            catch (Exception ex)
+            {
+                if (enabled)
+                {
+                    MessageBox.Show("未能移除 Codex 启动任务。\n" + ErrorText(ex),
+                        "Codex Cockpit", MessageBoxButton.OK, MessageBoxImage.Warning);
+                    return;
+                }
+                var answer = MessageBox.Show("无法设置随 Codex 启动。\n" + ErrorText(ex) +
+                    "\n\n要在桌面创建「Codex + Cockpit」快捷方式吗？以后用它可同时打开两个程序。",
+                    "Codex Cockpit", MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No);
+                if (answer != MessageBoxResult.Yes) return;
+                try { JointLaunch.CreateShortcut(); }
+                catch (Exception error)
+                {
+                    MessageBox.Show("快捷方式创建失败。\n" + ErrorText(error),
+                        "Codex Cockpit", MessageBoxButton.OK, MessageBoxImage.Warning);
+                }
+            }
+            finally { _launchDialog = false; }
+        }, enabled ? "已开启" : "已关闭", enabled);
+        button.ToolTip = "只在打开 Codex 时启动。关闭所有 Codex 窗口后自动退出。";
+        return button;
     }
 
     private void OpenTrayMenu()

@@ -1,5 +1,4 @@
 using System;
-using System.IO;
 using System.Windows;
 
 namespace CodexCockpit;
@@ -31,15 +30,6 @@ internal static class ResizeTests
         var parent = new Rect(664, 1157, 1289, 172);
         check(Anchor.ComposerBounds(new Rect(0,0,2560,1356), new Rect(742,1170,940,34), parent, 1.75) == parent,
             "allow room for actions around the text field at 175% zoom");
-        var path = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N") + ".lnk");
-        try
-        {
-            LoginShortcut.Set(true, path);
-            check(File.Exists(path), "test shortcut in temp");
-            LoginShortcut.Set(false, path);
-            check(!File.Exists(path), "remove temporary shortcut");
-        }
-        finally { if (File.Exists(path)) File.Delete(path); }
-        Console.WriteLine($"OK  {tests} resize/DPI cases, temporary shortcut lifecycle");
+        Console.WriteLine($"OK  {tests} resize/DPI cases");
     }
 }

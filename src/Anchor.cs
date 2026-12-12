@@ -91,7 +91,13 @@ public static class Anchor
             }
             else
             {
-                if (DwmGetWindowAttribute(window, cloaked, out int hidden, 4) == 0 && hidden != 0) return true;
+                if (DwmGetWindowAttribute(window, cloaked, out int hidden, 4) == 0 && hidden != 0)
+                {
+                    // A main window on another virtual desktop is still open.
+                    const int cloakedByShell = 2;
+                    if (hidden != cloakedByShell) return true;
+                    minimized = true;
+                }
                 if (DwmGetWindowAttribute(window, extendedFrameBounds, out b, 16) != 0 &&
                     !GetWindowRect(window, out b)) return true;
             }

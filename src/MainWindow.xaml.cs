@@ -40,7 +40,7 @@ public partial class MainWindow : Window
     private bool _fromAccount;
     private bool _dark;
     private readonly bool _preview;
-    private bool Acting => _compacting != null || _saving;
+    private bool Acting => _compacting != null || _saving || _launchDialog;
     private static Brush Ink(string key) => (Brush)Application.Current.FindResource(key);
     private static Visibility ShowIf(bool yes) => yes ? Visibility.Visible : Visibility.Collapsed;
     private static string Clean(string value, int length) => value.Length <= length ? value : value[..(length - 1)] + "…";
