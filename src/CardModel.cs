@@ -68,23 +68,15 @@ internal sealed class Preferences
     // Older fixed palette preferences should not lock the new adaptive palette.
     [System.Text.Json.Serialization.JsonPropertyName("Appearance")]
     public string Theme { get; set; } = "跟随 Codex";
-    public bool Follow { get; set; } = true;
+    public bool PositionLocked { get; set; }
     public bool AlwaysOnTop { get; set; }
-    public double Left { get; set; }
-    public double Top { get; set; }
-    public double Width { get; set; } = 760;
 
     public static Preferences Load()
     {
         try
         {
-            using var source = JsonDocument.Parse(File.ReadAllText(FileName));
-            var prefs = source.RootElement.Deserialize<Preferences>() ?? new();
-            // Version 1.0 stored a fixed screen rectangle even after a single drag.
-            // Its dimensions no longer describe the current editor.
-            if (!source.RootElement.TryGetProperty("Appearance", out _))
-                prefs.Follow = true;
-            return prefs;
+            // Dragged screen coordinates from older versions no longer describe this layout.
+            return JsonSerializer.Deserialize<Preferences>(File.ReadAllText(FileName)) ?? new();
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException) { return new(); }
     }

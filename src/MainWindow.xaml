@@ -12,12 +12,14 @@
     <Border x:Name="Band" Background="{DynamicResource Band}" CornerRadius="12"
             BorderBrush="{DynamicResource BandEdge}" BorderThickness="1"
             MouseLeftButtonDown="BeginDrag" MouseRightButtonUp="OpenOptions">
-        <Grid Margin="7,0,6,0" VerticalAlignment="Center">
+        <Grid x:Name="Strip" Margin="7,0,6,0" VerticalAlignment="Center">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="Auto"/>
                 <ColumnDefinition Width="Auto"/>
                 <ColumnDefinition Width="Auto"/>
                 <ColumnDefinition Width="*"/>
+                <ColumnDefinition Width="Auto"/>
+                <ColumnDefinition Width="Auto"/>
                 <ColumnDefinition Width="Auto"/>
                 <ColumnDefinition Width="Auto"/>
             </Grid.ColumnDefinitions>
@@ -48,7 +50,7 @@
                     <local:Dial x:Name="Knob" Width="21" Height="21"/>
                 </Button>
             </StackPanel>
-            <Grid Grid.Column="3" Background="Transparent" Cursor="SizeAll" ToolTip="拖动可自由摆放 · 右键打开菜单">
+            <Grid x:Name="Grip" Grid.Column="3" Background="Transparent" Cursor="SizeAll" ToolTip="拖动可自由摆放 · 右键打开菜单">
                 <Button x:Name="Current" MaxWidth="220" Margin="12,0" HorizontalAlignment="Center"
                         Click="OpenSessions" FontSize="12" Padding="7,4" AutomationProperties.Name="切换会话">
                     <Grid>
@@ -73,12 +75,32 @@
                     </StackPanel>
                 </StackPanel>
             </Button>
-            <Button x:Name="More" Grid.Column="5" Padding="6,10" Click="OpenOptions"
+            <Button x:Name="Redock" Grid.Column="5" Width="25" Height="28" Padding="0"
+                    Click="RedockClick" Visibility="Collapsed" Foreground="{DynamicResource Iris}"
+                    AutomationProperties.Name="一键对齐输入框" ToolTip="一键对齐输入框">
+                <Path Width="16" Height="16" Stroke="{DynamicResource Iris}" StrokeThickness="1.4"
+                      StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"
+                      Data="M8 1V4 M8 12V15 M1 8H4 M12 8H15 M13.3 8A5.3 5.3 0 1 1 2.7 8A5.3 5.3 0 1 1 13.3 8 M7.6 8H8.4"/>
+            </Button>
+            <Button x:Name="Fold" Grid.Column="6" Width="25" Height="28" Padding="0" Click="FoldClick"
+                    AutomationProperties.Name="收起状态条" ToolTip="收起为用量小标签">
+                <Path Width="16" Height="16" Data="M3 6L8 11L13 6" Stroke="{DynamicResource Dim}"
+                      StrokeThickness="1.65" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"/>
+            </Button>
+            <Button x:Name="More" Grid.Column="7" Padding="6,10" Click="OpenOptions"
                     AutomationProperties.Name="更多选项" ToolTip="显示、位置和退出">
                 <StackPanel Orientation="Horizontal">
                     <Ellipse Width="3" Height="3" Fill="{DynamicResource Dim}"/>
                     <Ellipse Width="3" Height="3" Fill="{DynamicResource Dim}" Margin="3,0"/>
                     <Ellipse Width="3" Height="3" Fill="{DynamicResource Dim}"/>
+                </StackPanel>
+            </Button>
+            <Button x:Name="ExpandTab" Grid.ColumnSpan="8" Visibility="Collapsed" Padding="0"
+                    Height="23" Click="FoldClick" AutomationProperties.Name="展开状态条" ToolTip="展开状态条">
+                <StackPanel Orientation="Horizontal">
+                    <TextBlock x:Name="TabValue" FontSize="12.5" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                    <Path Width="14" Height="14" Margin="4,0,0,0" Data="M3 9L7 5L11 9" Stroke="{DynamicResource Dim}"
+                          StrokeThickness="1.55" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"/>
                 </StackPanel>
             </Button>
             <Popup Name="Flyout" Placement="Top" StaysOpen="False" AllowsTransparency="True" PopupAnimation="Fade">

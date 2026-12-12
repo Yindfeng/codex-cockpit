@@ -34,7 +34,7 @@ internal static class ProgressSpacingTests
             Require(edge <= rail.Right + .6, $"{part.Name} extends {edge - rail.Right:F2} past rail");
         }
 
-        foreach (var neighbor in new FrameworkElement[] { window.Current, window.Limits, window.More })
+        foreach (var neighbor in new FrameworkElement[] { window.Current, window.Limits, window.Redock, window.Fold, window.More })
         {
             if (neighbor.Visibility != Visibility.Visible || neighbor.ActualWidth == 0) continue;
             double gap = Bounds(neighbor).Left - button.Right;

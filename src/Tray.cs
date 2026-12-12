@@ -112,7 +112,7 @@ public partial class MainWindow
             : "暂无额度数据";
         _trayDetail = context + "\n" + weekly;
         if (_tray == null) return;
-        string text = $"Codex Cockpit · {(_pin == null ? _mode : "已固定")}\n{_trayDetail}\n单击{(IsVisible ? "隐藏" : "显示")}状态条 · 右键菜单";
+        string text = $"Codex Cockpit · {(_pin == null ? _mode : "已固定")}\n{_trayDetail}\n单击{(IsVisible && !_folded ? "隐藏" : "显示")}状态条 · 右键菜单";
         text = Clean(text, 125);
         if (_tray.Text != text) _tray.Text = text;
     }
@@ -149,7 +149,12 @@ public partial class MainWindow
     internal void ToggleBar()
     {
         _trayPanel?.Close();
-        if (IsVisible && Opacity > 0) HideBar();
+        if (_folded)
+        {
+            ToggleFold();
+            Reveal(null);
+        }
+        else if (IsVisible && Opacity > 0) HideBar();
         else
         {
             Reveal(null);
@@ -169,7 +174,7 @@ public partial class MainWindow
         lines.Margin = new Thickness(9, 0, 8, 7);
         panel.Children.Add(lines);
         panel.Children.Add(new Border { Height = 1, Background = Ink("Edge"), Margin = new Thickness(8, 4, 8, 5) });
-        panel.Children.Add(ButtonRow(IsVisible ? "隐藏状态条" : "显示状态条", () => { dismiss(); ToggleBar(); }, "单击图标"));
+        panel.Children.Add(ButtonRow(IsVisible && !_folded ? "隐藏状态条" : "显示状态条", () => { dismiss(); ToggleBar(); }, "单击图标"));
         panel.Children.Add(ButtonRow("本次隐藏图标", () =>
         {
             dismiss();

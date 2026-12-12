@@ -15,6 +15,10 @@ internal static class ResizeTests
             int sidebar = width >= 770 ? 240 : 0;
             var editor = new Rect(left + (sidebar + 12) * scale, -200 + 550 * scale, (width - sidebar - 24) * scale, 118 * scale);
             var place = CardBounds.Fit(desktop, editor, scale);
+            var tab = CardBounds.Fit(desktop, editor, scale, folded: true);
+            check(tab.X + tab.Width == place.X + place.Width && tab.Y + tab.Height == place.Y + place.Height &&
+                Math.Abs(tab.Width - 70 * scale) <= 1 && Math.Abs(tab.Height - 26 * scale) <= 1,
+                "small tab remains on the top right edge of the input");
             check(place.X - editor.Left is >= 0 and < 1 && editor.Right - place.Width - place.X is >= 0 and < 1,
                 "input edges in physical px");
             check(Math.Abs(editor.Top - place.Y - place.Height - 7 * scale) < 1.6, "vertical gap");

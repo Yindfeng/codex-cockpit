@@ -216,13 +216,24 @@ public partial class MainWindow : Window
     private void Paint()
     {
         if (Band == null) return;
-        double width = Math.Round(Width);
+        double outer = Math.Round(Width);
+        bool foldButton = !_folded && outer >= 90;
+        bool alignButton = !_folded && _dragContext != null && outer >= 146;
+        // Reserve the tool buttons before picking which measurements still fit.
+        double width = outer - (foldButton ? Fold.Width : 0) - (alignButton ? Redock.Width : 0);
+        Strip.Margin = _folded ? new Thickness(0) : new Thickness(7, 0, 6, 0);
+        ExpandTab.Visibility = ShowIf(_folded);
+        Redock.Visibility = ShowIf(alignButton);
+        Fold.Visibility = ShowIf(foldButton);
+        Context.Visibility = Grip.Visibility = ShowIf(!_folded);
+        Grip.Cursor = CanDrag ? Cursors.SizeAll : Cursors.Arrow;
+        Grip.ToolTip = CanDrag ? "拖动可临时摆放 · 双击对齐输入框" : "位置已锁定 · 可在更多菜单解锁";
         bool narrow = width < 608;
         bool tiny = width < 492;
-        Threshold.Visibility = ShowIf(width >= 350);
+        Threshold.Visibility = ShowIf(outer >= 350);
         ProgressGroup.Visibility = ShowIf(width >= 145);
         Limits.Visibility = ShowIf(width >= 255);
-        More.Visibility = ShowIf(width >= 108);
+        More.Visibility = ShowIf(width >= 94);
         Context.Padding = width < 110 ? new Thickness(0, 4, 0, 4) : new Thickness(7, 4, 4, 4);
         var r = _reading;
         var now = DateTimeOffset.UtcNow;
@@ -231,20 +242,22 @@ public partial class MainWindow : Window
         var label = _session == null ? (_pin == null ? "等待会话" : "固定会话不可用") :
             (_mode == "已固定" ? "已固定 · " + CurrentName :
              _mode == "窗口会话" ? (_reading?.Busy == true ? "运行中" : "窗口会话") : "最近活动");
-        Current.Visibility = ShowIf(width >= 690);
+        Current.Visibility = ShowIf(outer >= 690);
         SessionLabel.Text = label;
         StatusDot.Fill = Ink(_session == null ? "Dim" : _mode == "最近活动" ? "Amber" : r?.Busy == true ? "Active" : "Iris");
         Context.ToolTip = Current.ToolTip = _session == null ? "选择一个本地 Codex 会话" :
             $"{_mode} · {CurrentName}\n{r?.Model ?? _session.Model}   {r?.Used:N0} / {r?.Window:N0} tokens\n点击查看详情或固定会话";
-        Percent.Text = pct.HasValue ? $"{pct}%" : "—";
-        Percent.Foreground = Ink(tone);
+        Percent.Text = TabValue.Text = pct.HasValue ? $"{pct}%" : "—";
+        Percent.Foreground = TabValue.Foreground = Ink(tone);
         Used.Text = CardModel.Number(r?.Used) + " /";
         Used.Visibility = ShowIf(!tiny);
         Capacity.Text = CardModel.Number(r?.Window);
         Threshold.ToolTip = $"模型窗口 {CardModel.Number(r?.Window)} · 自动压缩阈值 {LimitLabel()}\n点击设置 Codex 用户配置";
         // Leave room for both button hit boxes even with a three-digit percentage.
         Rail.Width = width < 255 ? Math.Clamp(width - 134, 11, 88)
-            : width < 350 ? Math.Clamp(width - 214, 25, 84) : tiny ? 48 : narrow ? 72 : width < 710 ? 96 : 120;
+            : outer < 350 ? Math.Clamp(width - 214, 25, 84)
+            : tiny ? Math.Clamp(width - 283, 16, 48)
+            : narrow || (outer >= 690 && width < 665) ? 72 : width < 710 ? 96 : 120;
         ProgressGroup.Margin = new Thickness(narrow ? 6 : 14, 0, 0, 0);
         Rail.ToolTip = Threshold.ToolTip;
         Fill.Width = r?.Used > 0 && r.Window > 0 ? Math.Max(2, Rail.Width * Math.Min(1, r.Used.Value / (double)r.Window.Value)) : 0;

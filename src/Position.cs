@@ -15,6 +15,10 @@ public partial class MainWindow
         int x, int y, int width, int height, uint flags);
 
     private DockTarget? _target;
+    private DragContext? _dragContext;
+    private bool _folded;
+    private double _expandedWidth;
+    internal bool CanDrag => !_prefs.PositionLocked && !_folded;
     private readonly ModelPicker? _picker;
     private bool _pickerOpen;
     private bool _locating, _dragging, _hideBar, _hideTray;
@@ -48,9 +52,10 @@ public partial class MainWindow
         var input = _target?.Composer;
         return System.Text.Json.JsonSerializer.Serialize(new
         {
-            version = "1.2.2", host = _host.ToString(), tray = TrayVisible, bar = IsVisible && Opacity > 0,
+            version = "1.3.0", host = _host.ToString(), tray = TrayVisible, bar = IsVisible && Opacity > 0,
             taskbar = ShowInTaskbar, theme = _dark ? "dark" : "light", mode = _prefs.Theme,
-            follows = _prefs.Follow, withCodex = CodexLaunch.Enabled, telemetry = _reading?.Used.HasValue == true,
+            follows = _dragContext == null, locked = _prefs.PositionLocked, folded = _folded,
+            withCodex = CodexLaunch.Enabled, telemetry = _reading?.Used.HasValue == true,
             pickerDetected = _picker?.Attached == true, pickerOpen = _pickerOpen,
             foreground = _frame?.Handle == GetForegroundWindow(), scale = _measuredScale,
             barRect = new[] { box.Left, box.Top, box.Right - box.Left, box.Bottom - box.Top },
@@ -61,17 +66,9 @@ public partial class MainWindow
     private void InitialPosition()
     {
         var screen = SystemParameters.WorkArea;
-        Width = Math.Clamp(_prefs.Width, MinWidth, Math.Max(MinWidth, Math.Min(1080, screen.Width - 20)));
+        Width = Math.Clamp(Width, MinWidth, Math.Max(MinWidth, Math.Min(1080, screen.Width - 20)));
         Left = screen.Left + (screen.Width - Width) / 2;
         Top = Math.Max(screen.Top, screen.Bottom - 185);
-        if (!_prefs.Follow && _prefs.Left + Width >= SystemParameters.VirtualScreenLeft + 60 &&
-            _prefs.Top >= SystemParameters.VirtualScreenTop &&
-            _prefs.Left < SystemParameters.VirtualScreenLeft + SystemParameters.VirtualScreenWidth - 60 &&
-            _prefs.Top < SystemParameters.VirtualScreenTop + SystemParameters.VirtualScreenHeight - Height)
-        {
-            Left = _prefs.Left;
-            Top = _prefs.Top;
-        }
         Topmost = _prefs.AlwaysOnTop;
     }
 
@@ -155,7 +152,7 @@ public partial class MainWindow
         }
         if (!IsVisible)
         {
-            Opacity = _preview || !_prefs.Follow ? 1 : 0;
+            Opacity = _preview ? 1 : 0;
             Topmost = true;
             Show();
             Paint();
@@ -179,6 +176,7 @@ public partial class MainWindow
         if (frame == null || !Monitoring || _dragging) return;
         double scale = Math.Clamp(GetDpiForWindow(frame.Handle) / 96d, 1, 5);
         if (changedFrame) { _nextProbe = 0; ApplyTheme(false); }
+        CheckDragContext(frame, scale);
         if (IsVisible && !Flyout.IsOpen) Align(frame, scale);
         if (_locating || Flyout.IsOpen || Environment.TickCount64 < _nextProbe) return;
         _locating = true;
@@ -201,6 +199,7 @@ public partial class MainWindow
                 _lastMeasured = Environment.TickCount64;
             }
             if (changed && _pin == null) { Disarm(); _ = Refresh(); }
+            CheckDragContext(host, scale);
             if (IsVisible && !Flyout.IsOpen) Align(host, scale);
         }
         catch (Exception ex) when (ex is InvalidOperationException or AggregateException or ExternalException)
@@ -210,9 +209,17 @@ public partial class MainWindow
         finally { _locating = false; }
     }
 
+    // Check even while hidden, so a later reveal never reuses a different chat's screen position.
+    internal void CheckDragContext(DockTarget frame, double scale)
+    {
+        if (_dragContext?.ShouldRedock(frame, scale) != true) return;
+        _dragContext = null;
+        Paint();
+    }
+
     private void Align(DockTarget frame, double scale)
     {
-        if (!_prefs.Follow) { Opacity = 1; return; }
+        if (_dragContext != null) { Opacity = 1; return; }
         var editor = _target?.Handle == frame.Handle && _target.Window == frame.Window ? _target.Composer : null;
         if (editor == null && _target?.Handle == frame.Handle && Environment.TickCount64 - _lastMeasured < 850)
             editor = CardBounds.Project(_target, frame.Window, scale, _measuredScale);
@@ -221,7 +228,7 @@ public partial class MainWindow
             Opacity = 0; // Wait for the first measurement instead of flashing at an old position.
             return;
         }
-        var desired = CardBounds.Fit(frame.Window, editor, scale);
+        var desired = CardBounds.Fit(frame.Window, editor, scale, _folded);
         if (desired.Width == 0) { Opacity = 0; return; }
         var hwnd = new WindowInteropHelper(this).Handle;
         if (hwnd == IntPtr.Zero) return;
@@ -236,6 +243,7 @@ public partial class MainWindow
     private void BeginDrag(object sender, MouseButtonEventArgs e)
     {
         if (_preview || e.ChangedButton != MouseButton.Left || e.ButtonState != MouseButtonState.Pressed) return;
+        if (!CanDrag) return;
         if (e.ClickCount == 2) { Follow(); return; }
         _dragging = true;
         double x = Left, y = Top;
@@ -243,21 +251,46 @@ public partial class MainWindow
         catch (InvalidOperationException) { }
         finally { _dragging = false; }
         if (Math.Abs(Left - x) < 2 && Math.Abs(Top - y) < 2) return;
-        Detach();
+        if ((_target ?? _frame) is { } host) Detach(host, Math.Clamp(GetDpiForWindow(host.Handle) / 96d, 1, 5));
     }
 
-    private void Detach()
+    // A drag is temporary. Never save a screen rectangle for some future conversation.
+    internal void Detach(DockTarget host, double scale)
     {
-        _prefs.Follow = false;
-        (_prefs.Left, _prefs.Top, _prefs.Width) = (Left, Top, Width);
-        _prefs.Save();
+        if (!CanDrag) return;
+        _dragContext = new DragContext(host, scale);
+        Paint();
     }
+
+    private void RedockClick(object sender, RoutedEventArgs e) => Follow();
 
     private void Follow()
     {
-        _prefs.Follow = true;
-        _prefs.Save();
+        Flyout.IsOpen = false;
+        _dragContext = null;
+        Paint();
+        _nextProbe = 0;
         _ = Locate();
-        if (_target == null) Tell("等待可见的 Codex 窗口");
+    }
+
+    private void FoldClick(object sender, RoutedEventArgs e) => ToggleFold();
+
+    internal void ToggleFold()
+    {
+        Flyout.IsOpen = Toast.IsOpen = false;
+        Disarm();
+        if (!_folded) _expandedWidth = Width;
+        _folded = !_folded;
+        Height = _folded ? CardBounds.TabHeight : CardBounds.FullHeight;
+        Width = _folded ? CardBounds.TabWidth : _expandedWidth;
+        Follow();
+    }
+
+    internal void TogglePositionLock()
+    {
+        Flyout.IsOpen = false;
+        _prefs.PositionLocked = !_prefs.PositionLocked;
+        if (!_preview) _prefs.Save();
+        Paint();
     }
 }

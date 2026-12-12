@@ -61,6 +61,8 @@ internal static class PickerIntegrationTests
         {
             host.Show();
             host.UpdateLayout();
+            // Drain outstanding layout work before the cross-thread UIA request needs the dispatcher.
+            host.Dispatcher.Invoke(() => { }, DispatcherPriority.ApplicationIdle);
             var handle = new WindowInteropHelper(host).Handle;
             var peer = (FixturePeer)UIElementAutomationPeer.CreatePeerForElement(combo);
             long expandedAt = 0;

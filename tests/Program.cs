@@ -47,13 +47,19 @@ internal static class Program
         var app = new App { ResourcesOnly = true };
         app.InitializeComponent();
         MainWindow window = null!;
-        string? outDir = args.Length == 2 && args[0] == "--render" ? Path.GetFullPath(args[1]) : null;
+        int renderIndex = Array.IndexOf(args, "--render");
+        string? outDir = renderIndex >= 0 && renderIndex + 1 < args.Length ? Path.GetFullPath(args[renderIndex + 1]) : null;
         if (outDir != null) Directory.CreateDirectory(outDir);
         var sample = new Reading(135200, 500000, new Quota(20, now.AddHours(117), 10080), null, now, false, false, "sample");
-        void Render(string name, int width, Reading reading, bool dark, long? threshold = null)
+        var chat = new DockTarget((IntPtr)1, new Rect(0, 0, 2560, 1356), new Rect(664,1157,1289,172), "Example");
+        void Render(string name, int width, Reading reading, bool dark, long? threshold = null,
+            bool floating = false, bool folded = false)
         {
             window = new MainWindow(preview: true) { Width = width };
             window.Preview(a, reading, dark, threshold);
+            if (floating) window.Detach(chat, 1.75);
+            if (folded) window.ToggleFold();
+            width = (int)window.Width;
             var root = (Border)window.Content;
             var size = new Size(width, window.Height);
             root.Measure(size);
@@ -61,7 +67,8 @@ internal static class Program
             root.UpdateLayout();
             ProgressSpacingTests.Check(window, name);
             Check(!window.ShowInTaskbar && !window.IsVisible, "tray only on startup");
-            foreach (var part in new FrameworkElement[] { window.Context, window.Threshold, window.ProgressGroup, window.Limits, window.More })
+            foreach (var part in new FrameworkElement[] { window.Context, window.Threshold, window.ProgressGroup,
+                         window.Limits, window.Redock, window.Fold, window.More, window.ExpandTab })
             {
                 if (part.Visibility != Visibility.Visible) continue;
                 var pos = part.TranslatePoint(new Point(0,0), root);
@@ -101,11 +108,37 @@ internal static class Program
             if (outDir != null) badge.Save(Path.Combine(outDir, $"badge{n}.png"), System.Drawing.Imaging.ImageFormat.Png);
         }
         Render("dark", 746, sample, true);
+        Render("dragged", 746, sample, true, floating: true);
+        Check(window.Redock.Visibility == Visibility.Visible, "redock appears after dragging");
+        window.Redock.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Check(window.Redock.Visibility == Visibility.Collapsed, "one click returns to following");
+        window.TogglePositionLock();
+        window.Detach(chat, 1.75);
+        Check(!window.CanDrag && window.Redock.Visibility == Visibility.Collapsed, "lock prevents accidental drag");
+        window.TogglePositionLock();
+        Check(window.CanDrag, "unlock permits dragging");
+        window.Detach(chat, 1.75);
+        window.TogglePositionLock();
+        var split = chat with { Composer = new Rect(622, 1157, 578, 172) };
+        window.CheckDragContext(split, 1.75);
+        Check(!window.CanDrag && window.Redock.Visibility == Visibility.Collapsed, "lock permits automatic redock");
+        var dock = CardBounds.Fit(split.Window, split.Composer, 1.75);
+        Check(dock.X == 622 && dock.Width == 578 && dock.Y + dock.Height == 1145, "split chat, 175% display");
+        Render("tab", 746, sample, true, folded: true);
+        Check(!window.CanDrag && window.ExpandTab.Visibility == Visibility.Visible &&
+            window.TabValue.Text == "27%" && window.Context.Visibility == Visibility.Collapsed, "compact percentage tab");
+        window.ExpandTab.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Check(window.CanDrag && window.Width == 746 && window.Height == 40, "tab expands in one click");
+        var fullReading = sample with { Used = 258400, Window = 258400, Weekly = sample.Weekly! with { UsedPercent = 100 } };
+        Render("tabFull", 350, fullReading, false, folded: true);
+        foreach (int width in new[] { 90, 119, 145, 146, 160, 195, 255, 305, 330, 349, 350, 492, 608, 690, 710, 746 })
+            Render($"dragged{width}", width, fullReading, true, floating: true);
         Console.WriteLine("OK  Tray menu and percentage icons");
-        foreach (var n in new[] { 62, 108, 144, 145, 146, 175, 200, 222, 254, 255, 298, 310, 349, 350, 390,
+        foreach (var n in new[] { 62, 108, 144, 145, 146, 175, 200, 222, 254, 255, 298, 310, 330, 349, 350, 390,
                                  491, 492, 607, 608, 689, 690, 709, 710, 722, 920, 1400 })
-            Render($"width{n}", n, sample with { Used = 258400, Window = 258400, Weekly = sample.Weekly! with { UsedPercent = 100 } }, false);
+            Render($"width{n}", n, fullReading, false);
         ResizeTests.Run(Check);
+        DragContextTests.Run();
         HostLifetimeTests.Run();
         Check(ModelPicker.IsModelLabel("选择 ChatGPT 模型") && ModelPicker.IsModelLabel("Select a model") &&
             !ModelPicker.IsModelLabel("添加文件") && !ModelPicker.IsModelLabel("Send"), "recognize only the model selector");
@@ -187,6 +220,18 @@ internal static class Program
                 Check((tray.Current.Visibility == Visibility.Visible) == (width >= 690), $"resize center visibility {width}/{tray.Width} {tray.Current.Visibility}");
             }
             Console.WriteLine($"OK  Live WPF resize and progress spacing at {VisualTreeHelper.GetDpi(tray).DpiScaleX:P0}");
+            tray.Detach(chat, 1.75);
+            tray.Fold.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            tray.Dispatcher.Invoke(() => tray.UpdateLayout(), System.Windows.Threading.DispatcherPriority.ApplicationIdle);
+            Check(tray.TrayVisible && tray.ExpandTab.IsVisible && tray.TabValue.Text == "27%" &&
+                !tray.Redock.IsVisible && !tray.More.IsVisible && !tray.ShowInTaskbar, "live compact tab");
+            tray.SetPickerOpen(true);
+            Check(!tray.IsVisible, "model picker also hides the tab");
+            tray.SetPickerOpen(false);
+            Check(tray.ExpandTab.IsVisible, "return to the tab after selecting a model");
+            tray.ToggleBar();
+            Check(tray.Fold.IsVisible && !tray.ExpandTab.IsVisible, "tray click expands the tab");
+            Console.WriteLine("OK  Floating controls, lock, one-click alignment, tab and tray restore");
             tray.Preview(a, sample with { Compacting = true }, true, 499999);
             tray.UpdateLayout();
             ProgressSpacingTests.Check(tray, "working");

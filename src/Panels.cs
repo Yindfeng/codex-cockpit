@@ -47,7 +47,7 @@ public partial class MainWindow
         Toast.IsOpen = false;
         Body.Children.Clear();
         Sheet.Width = width;
-        Flyout.PlacementTarget = source;
+        Flyout.PlacementTarget = _folded || source.Visibility != Visibility.Visible ? Band : source;
         var header = new DockPanel { Margin = new Thickness(8, 0, 0, 6) };
         var close = new Button { Content = "×", FontSize = 17, Foreground = Ink("Dim"),
             Padding = new Thickness(8, 0, 8, 2), ToolTip = "关闭 · Esc" };
@@ -90,11 +90,9 @@ public partial class MainWindow
         Row("自动压缩阈值", () => OpenThreshold(this, new()), LimitLabel() + "   ›");
         Row("账户用量", () => OpenLimits(this, new()), "›");
         Line();
-        Row("跟随输入框", () =>
-        {
-            Flyout.IsOpen = false;
-            if (_prefs.Follow) Detach(); else Follow();
-        }, _prefs.Follow ? (_target?.Composer == null ? "按窗口定位" : "已定位") : "自由摆放", _prefs.Follow);
+        if (_dragContext != null) Row("一键对齐输入框", Follow, "恢复跟随");
+        Row(_folded ? "展开状态条" : "收起为小标签", ToggleFold);
+        Row("锁定位置", TogglePositionLock, _prefs.PositionLocked ? "已锁定" : "防止误拖", _prefs.PositionLocked);
         Row("始终置顶", () =>
         {
             Flyout.IsOpen = false;
