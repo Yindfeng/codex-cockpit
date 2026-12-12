@@ -36,13 +36,14 @@
                 </StackPanel>
             </Button>
             <StackPanel x:Name="ProgressGroup" Grid.Column="2" Orientation="Horizontal" Margin="14,0,0,0">
-                <Grid x:Name="Rail" Width="120" VerticalAlignment="Center" Height="14" Background="Transparent">
+                <Grid x:Name="Rail" Width="120" VerticalAlignment="Center" Height="14"
+                      Background="Transparent" ClipToBounds="True">
                     <Border Height="6" Background="{DynamicResource Track}" CornerRadius="3"/>
                     <Border Height="6" x:Name="Fill" HorizontalAlignment="Left" Width="0" CornerRadius="3"/>
                     <Border x:Name="Marker" Width="2" Height="12" HorizontalAlignment="Left" Background="{DynamicResource Dim}"
                             CornerRadius="1" Visibility="Collapsed"/>
                 </Grid>
-                <Button x:Name="Compact" Click="OnCompact" Margin="-9,0,0,0" Padding="3,4"
+                <Button x:Name="Compact" Click="OnCompact" Margin="3,0,0,0" Padding="3,4"
                         AutomationProperties.Name="压缩上下文" ToolTipService.ShowOnDisabled="True">
                     <local:Dial x:Name="Knob" Width="21" Height="21"/>
                 </Button>

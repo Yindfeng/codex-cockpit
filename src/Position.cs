@@ -48,7 +48,7 @@ public partial class MainWindow
         var input = _target?.Composer;
         return System.Text.Json.JsonSerializer.Serialize(new
         {
-            version = "1.2.1", host = _host.ToString(), tray = TrayVisible, bar = IsVisible && Opacity > 0,
+            version = "1.2.2", host = _host.ToString(), tray = TrayVisible, bar = IsVisible && Opacity > 0,
             taskbar = ShowInTaskbar, theme = _dark ? "dark" : "light", mode = _prefs.Theme,
             follows = _prefs.Follow, withCodex = CodexLaunch.Enabled, telemetry = _reading?.Used.HasValue == true,
             pickerDetected = _picker?.Attached == true, pickerOpen = _pickerOpen,

@@ -59,6 +59,7 @@ internal static class Program
             root.Measure(size);
             root.Arrange(new Rect(size));
             root.UpdateLayout();
+            ProgressSpacingTests.Check(window, name);
             Check(!window.ShowInTaskbar && !window.IsVisible, "tray only on startup");
             foreach (var part in new FrameworkElement[] { window.Context, window.Threshold, window.ProgressGroup, window.Limits, window.More })
             {
@@ -101,7 +102,8 @@ internal static class Program
         }
         Render("dark", 746, sample, true);
         Console.WriteLine("OK  Tray menu and percentage icons");
-        foreach (var n in new[] { 62, 108, 145, 200, 255, 310, 350, 390, 492, 608, 690, 722, 920, 1400 })
+        foreach (var n in new[] { 62, 108, 144, 145, 146, 175, 200, 222, 254, 255, 298, 310, 349, 350, 390,
+                                 491, 492, 607, 608, 689, 690, 709, 710, 722, 920, 1400 })
             Render($"width{n}", n, sample with { Used = 258400, Window = 258400, Weekly = sample.Weekly! with { UsedPercent = 100 } }, false);
         ResizeTests.Run(Check);
         HostLifetimeTests.Run();
@@ -127,6 +129,28 @@ internal static class Program
         Check(!window.Compact.IsEnabled && window.Percent.Text == "—", "empty/busy");
         Render("working", 746, sample with { Compacting = true }, true);
         Check(!window.Compact.IsEnabled, "already compacting");
+        Render("markerEnd", 350, sample with { Used = 500000 }, false, 499999);
+        Render("overLimit", 145, sample with { Used = 600000 }, true, 499999);
+        Render("empty", 492, sample with { Used = 0 }, true, 1);
+        Render("beforeConfirm", 746, sample, true);
+        window.Compact.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Check(window.Compact.ToolTip?.ToString()?.Contains("再次点击确认") == true, "armed preview");
+        ProgressSpacingTests.Check(window, "armed");
+        foreach (double scale in new[] { 1.0, 1.25, 1.5, 1.75, 2, 2.5, 3 })
+        foreach (var width in new[] { 145, 175, 222, 255, 298, 350, 492, 608, 690, 710, 746 })
+        {
+            var card = new MainWindow(preview: true) { Width = width };
+            var root = (Border)card.Content;
+            VisualTreeHelper.SetRootDpi(root, new DpiScale(scale, scale));
+            card.Preview(a, sample with { Used = 500000, Weekly = sample.Weekly! with { UsedPercent = 100 } },
+                true, 499999);
+            var size = new Size(width, card.Height);
+            root.Measure(size);
+            root.Arrange(new Rect(size));
+            root.UpdateLayout();
+            ProgressSpacingTests.Check(card, $"{width} DIPs at {scale:P0}");
+        }
+        Console.WriteLine("OK  Separate progress rail, threshold marker, button and dial at 7 DPI scales");
         Console.WriteLine("OK  WPF light/dark, compact widths and disabled states");
         if (args.Contains("--picker-test"))
         {
@@ -155,13 +179,19 @@ internal static class Program
                     System.Threading.Thread.Sleep(5);
                 } while (wait.ElapsedMilliseconds < 800);
                 Check(Math.Abs(tray.ActualWidth - width) < 1, $"resize frame {width}/{tray.ActualWidth}");
+                ProgressSpacingTests.Check(tray, $"resize at {width} DIPs");
                 var end = tray.More.TranslatePoint(new Point(tray.More.ActualWidth,0), tray);
                 Check(end.X <= tray.ActualWidth && end.X > tray.ActualWidth - 20,
                     $"live resize from same window: right edge {end.X}, frame {tray.ActualWidth}");
                 Check((tray.Threshold.Visibility == Visibility.Visible) == (width >= 350), $"resize capacity visibility {width}/{tray.Width} {tray.Threshold.Visibility}");
                 Check((tray.Current.Visibility == Visibility.Visible) == (width >= 690), $"resize center visibility {width}/{tray.Width} {tray.Current.Visibility}");
             }
-            Console.WriteLine("OK  Live WPF resize from 1062 to 175 DIPs and back to 1080");
+            Console.WriteLine($"OK  Live WPF resize and progress spacing at {VisualTreeHelper.GetDpi(tray).DpiScaleX:P0}");
+            tray.Preview(a, sample with { Compacting = true }, true, 499999);
+            tray.UpdateLayout();
+            ProgressSpacingTests.Check(tray, "working");
+            tray.Preview(a, sample, true, null);
+            tray.UpdateLayout();
             tray.SetPickerOpen(true);
             Check(!tray.IsVisible && tray.TrayVisible, "model picker leaves tray available");
             tray.Observe(HostState.Visible, true);

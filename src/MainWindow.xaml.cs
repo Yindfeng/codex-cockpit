@@ -242,7 +242,8 @@ public partial class MainWindow : Window
         Used.Visibility = ShowIf(!tiny);
         Capacity.Text = CardModel.Number(r?.Window);
         Threshold.ToolTip = $"模型窗口 {CardModel.Number(r?.Window)} · 自动压缩阈值 {LimitLabel()}\n点击设置 Codex 用户配置";
-        Rail.Width = width < 255 ? Math.Clamp(width - 126, 16, 88)
+        // Leave room for both button hit boxes even with a three-digit percentage.
+        Rail.Width = width < 255 ? Math.Clamp(width - 134, 11, 88)
             : width < 350 ? Math.Clamp(width - 214, 25, 84) : tiny ? 48 : narrow ? 72 : width < 710 ? 96 : 120;
         ProgressGroup.Margin = new Thickness(narrow ? 6 : 14, 0, 0, 0);
         Rail.ToolTip = Threshold.ToolTip;
@@ -250,7 +251,16 @@ public partial class MainWindow : Window
         Fill.Background = Ink(Working ? "Knob" : tone == "Accent" ? "Bar" : tone);
         bool marked = _configKnown && _limit > 0 && r?.Window > 0 && _limit < r.Window;
         Marker.Visibility = ShowIf(marked);
-        if (marked) Marker.Margin = new Thickness(Math.Max(0, Rail.Width * _limit!.Value / r!.Window!.Value - 1), 0, 0, 0);
+        if (marked)
+        {
+            double center = Rail.Width * _limit!.Value / r!.Window!.Value;
+            // Position from the nearer edge so independent DPI rounding cannot push the
+            // marker beyond the track at either end.
+            bool fromLeft = center <= Rail.Width / 2;
+            double inset = Math.Max(0, Math.Min(center, Rail.Width - center) - Marker.Width / 2);
+            Marker.HorizontalAlignment = fromLeft ? HorizontalAlignment.Left : HorizontalAlignment.Right;
+            Marker.Margin = fromLeft ? new Thickness(inset, 0, 0, 0) : new Thickness(0, 0, inset, 0);
+        }
         DrawKnob();
 
         var q = _weekly ?? _short;
