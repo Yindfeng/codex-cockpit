@@ -1,3 +1,5 @@
+https://github.com/user-attachments/assets/4271f51c-bd87-459e-8d9a-d6e456c826fe
+
 # Codex Cockpit
 
 Codex Cockpit 是我自己为 Windows 版 Codex 做的一款状态条。写代码时，我想一眼看清当前会话用了多少上下文、账户额度什么时候重置，又不想让工具一直占着屏幕。
