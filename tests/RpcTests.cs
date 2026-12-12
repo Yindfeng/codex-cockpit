@@ -9,8 +9,6 @@ namespace CodexCockpit;
 /// <summary>In-memory protocol transcripts. No process, account, or session is used.</summary>
 public static class RpcTests
 {
-    private const string Id = "01910c36-5669-71f8-8f25-dd4fc4f05c87";
-
     private static void Check(bool value, string name)
     {
         if (!value) throw new Exception("RPC test failed: " + name);
@@ -74,45 +72,5 @@ public static class RpcTests
         rpc = Fixture(out sent, layer, rejection);
         Fails(rpc.WriteLimitAsync(100000, default));
         Check(sent.ToString().Split('\n').Count(s => s.Contains("config/value/write")) == 1, "no write retry");
-
-        static object Thread(int id, string type) => new { id, result = new { thread = new { id = Id, status = new { type } } } };
-        var read = Thread(2, "idle");
-        var resume = Thread(3, "idle");
-        var ack = new { id = 4, result = new { } };
-        var item = new { method = "item/completed", @params = new { threadId = Id, turnId = "turn", item = new { type = "contextCompaction" } } };
-        static object End(string status) => new { method = "turn/completed", @params = new { threadId = Id, turn = new { id = "turn", status } } };
-        foreach (var script in new[] { new[] { Thread(2, "active") }, new[] { read, Thread(3, "active") } })
-        {
-            rpc = Fixture(out sent, script);
-            Fails(rpc.CompactAsync(Id, default));
-            Check(!sent.ToString().Contains("thread/compact/start"), "busy thread");
-        }
-        rpc = Fixture(out sent, read, rejection);
-        Fails(rpc.CompactAsync(Id, default), "/compact");
-        Check(sent.ToString().Split('\n').Count(s => s.Contains("thread/resume")) == 1 &&
-              !sent.ToString().Contains("thread/compact/start"), "respect writer lock");
-        foreach (bool locked in new[] { false, true })
-        {
-            var reason = locked ? $"thread {Id} already has an active writer" : "unrelated error";
-            rpc = Fixture(out sent, read, new { id = 3, error = new { code = -32600, message = reason } });
-            try { rpc.CompactAsync(Id, default).GetAwaiter().GetResult(); throw new Exception("expected refusal"); }
-            catch (InvalidOperationException ex)
-            {
-                Check((ex is ActiveWriterException) == locked, "desktop fallback only on explicit writer rejection");
-                Check(!sent.ToString().Contains("thread/compact/start"), "no duplicate request after resume refusal");
-            }
-        }
-        rpc = Fixture(out _, read, resume, ack);
-        Fails(rpc.CompactAsync(Id, default)); // acknowledgement only
-        rpc = Fixture(out _, read, resume, ack, End("completed"));
-        Fails(rpc.CompactAsync(Id, default)); // no compaction item
-        rpc = Fixture(out _, read, resume, ack, item, End("failed"));
-        Fails(rpc.CompactAsync(Id, default));
-        rpc = Fixture(out sent, read, resume, item, ack,
-            new { method = "error", @params = new { threadId = "other", willRetry = false } },
-            new { method = "error", @params = new { threadId = Id, willRetry = true } }, End("completed"));
-        rpc.CompactAsync(Id, default).GetAwaiter().GetResult();
-        Check(sent.ToString().Split('\n').Count(s => s.Contains("thread/compact/start")) == 1 &&
-              !sent.ToString().Contains("approvalPolicy"), "one compact request with no approval override");
     }
 }

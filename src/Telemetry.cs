@@ -30,8 +30,18 @@ public sealed class Telemetry
 
     public Telemetry(string home)
     {
-        _root = Path.GetFullPath(Path.Combine(home, "sessions"));
+        _root = Path.GetFullPath(Path.Combine(SessionPath(home), "sessions"));
         _index = new FileInfo(Path.Combine(home, "session_index.jsonl"));
+    }
+
+    // Windows thread/read can return an extended drive or UNC path. Convert it
+    // before resolving ".." and checking containment against the sessions root.
+    private static string SessionPath(string path)
+    {
+        if (path.StartsWith(@"\\?\UNC\", StringComparison.OrdinalIgnoreCase)) return @"\\" + path[8..];
+        if (path.StartsWith(@"\\?\", StringComparison.Ordinal) && path.Length >= 7 &&
+            char.IsAsciiLetter(path[4]) && path[5] == ':' && path[6] == '\\') return path[4..];
+        return path;
     }
 
     private static FileStream Open(string path) =>
@@ -169,7 +179,7 @@ public sealed class Telemetry
         var empty = new Reading(null, null, null, null, null, false, false, null);
         try
         {
-            var file = new FileInfo(session.Path);
+            var file = new FileInfo(SessionPath(session.Path));
             if (!file.FullName.StartsWith(_root + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase)
                 || !file.Extension.Equals(".jsonl", StringComparison.OrdinalIgnoreCase) || !file.Exists
                 || file.Attributes.HasFlag(FileAttributes.ReparsePoint)

@@ -81,6 +81,13 @@ public static class TelemetryTests
             Check(r is { Used: 3800, Busy: false, Compacting: false, Short: null, Weekly.Minutes: 10080 },
                 "updated usage and primary weekly window");
             Check(new Telemetry(temp.FullName).Read(session) == r, "cold reverse scan and incremental scan agree");
+            var rpcSession = session with { Path = @"\\?\" + path };
+            Check(new Telemetry(temp.FullName).Read(rpcSession) == r, "extended Windows path from thread/read");
+            Check(reader.Read(rpcSession with { Id = "different" }).Used == null, "extended path still verifies thread id");
+            string outside = Path.Combine(temp.FullName, "outside.jsonl");
+            File.Copy(path, outside);
+            Check(reader.Read(session with { Path = @"\\?\" + Path.Combine(temp.FullName, "sessions", "..", "outside.jsonl") })
+                .Used == null, "extended path cannot escape sessions");
             string next = Count(4300, new { limit_id = "other", primary = five });
             File.AppendAllText(path, "{junk}\n" + next[..80]);
             Check(reader.Read(session).Used == 3800, "partial line");

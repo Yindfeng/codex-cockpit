@@ -24,10 +24,16 @@ internal static class Badge
         g.SmoothingMode = SmoothingMode.AntiAlias;
         g.PixelOffsetMode = PixelOffsetMode.HighQuality;
         g.ScaleTransform(size / 64f, size / 64f);
-        using var bg = new Drawing.SolidBrush(dark ? Drawing.Color.FromArgb(34, 34, 32) : Drawing.Color.FromArgb(250, 249, 247));
-        using var track = new Drawing.Pen(dark ? Drawing.Color.FromArgb(110, 110, 106) : Drawing.Color.FromArgb(183, 181, 176), 5f);
-        var accent = percent switch { >= 80 => "#E5484D", >= 60 => "#E0A030", _ => "#D97757" };
-        using var line = new Drawing.Pen(Drawing.ColorTranslator.FromHtml(accent), 5.5f)
+        Drawing.Color Tone(string key)
+        {
+            var color = Preferences.ColorFor(key, dark);
+            return Drawing.Color.FromArgb(color.R, color.G, color.B);
+        }
+        using var bg = new Drawing.SolidBrush(Tone("Band"));
+        using var track = new Drawing.Pen(Tone("Track"), 5f);
+        using var arc = new Drawing.Drawing2D.LinearGradientBrush(new Drawing.Point(0, 0), new Drawing.Point(64, 0),
+            Tone("ArcStart"), Tone("Accent"));
+        using var line = new Drawing.Pen(arc, 5.5f)
             { StartCap = LineCap.Round, EndCap = LineCap.Round };
         g.FillEllipse(bg, 0, 0, 64, 64);
         g.DrawEllipse(track, 3.5f, 3.5f, 57, 57);
@@ -42,7 +48,8 @@ internal static class Badge
         using var transform = new Drawing.Drawing2D.Matrix(scale, 0, 0, scale, 32 - scale * (box.X + box.Width / 2),
             32 - scale * (box.Y + box.Height / 2));
         path.Transform(transform);
-        g.FillPath(dark ? Drawing.Brushes.White : Drawing.Brushes.Black, path);
+        using var ink = new Drawing.SolidBrush(Tone("Text"));
+        g.FillPath(ink, path);
         return bitmap;
     }
 
@@ -112,7 +119,7 @@ public partial class MainWindow
             : "暂无额度数据";
         _trayDetail = context + "\n" + weekly;
         if (_tray == null) return;
-        string text = $"Codex Cockpit · {(_pin == null ? _mode : "已固定")}\n{_trayDetail}\n单击{(IsVisible && !_folded ? "隐藏" : "显示")}状态条 · 右键菜单";
+        string text = $"Codex Cockpit\n{_trayDetail}\n单击{(IsVisible && !_folded ? "隐藏" : "显示")}状态条 · 右键菜单";
         text = Clean(text, 125);
         if (_tray.Text != text) _tray.Text = text;
     }
@@ -140,7 +147,6 @@ public partial class MainWindow
     {
         Flyout.IsOpen = Toast.IsOpen = false;
         Hide();
-        _animation.Stop();
         Paint();
     }
 
@@ -165,7 +171,7 @@ public partial class MainWindow
     internal Border TrayContent(Action dismiss)
     {
         var panel = new StackPanel();
-        var header = Label("Codex Cockpit", "Accent", 14, true);
+        var header = Label("Codex Cockpit", "Text", 14, true);
         header.Margin = new Thickness(9, 4, 8, 6);
         panel.Children.Add(header);
         var lines = Label(_trayDetail, "Dim", 12.5);

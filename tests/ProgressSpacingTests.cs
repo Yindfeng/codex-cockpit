@@ -1,44 +1,192 @@
 using System;
+using System.IO;
+using System.Linq;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
 
 namespace CodexCockpit;
 
 internal static class ProgressSpacingTests
 {
-    internal static void Check(MainWindow window, string description)
+    private static void Require(bool ok, string message)
     {
-        // IsVisible is always false in an offscreen preview, even for arranged controls.
-        if (window.ProgressGroup.Visibility != Visibility.Visible) return;
-        var root = (Border)window.Content;
-        Rect Bounds(FrameworkElement control) =>
-            new(control.TranslatePoint(new Point(), root), control.RenderSize);
-        void Require(bool ok, string detail)
-        {
-            if (!ok) throw new InvalidOperationException($"{description} progress layout: {detail}");
-        }
+        if (!ok) throw new InvalidOperationException(message);
+    }
 
-        var rail = Bounds(window.Rail);
-        var button = Bounds(window.Compact);
-        var knob = Bounds(window.Knob);
-        Require(rail.Width > 0 && button.Width > 0 && knob.Width > 0, "missing rail or button");
-        Require(button.Left - rail.Right >= 1, $"button hit area gap {button.Left - rail.Right:F2}");
-        Require(knob.Left - rail.Right >= 4, $"dial gap {knob.Left - rail.Right:F2}");
-        double offset = knob.Top + knob.Height / 2 - (rail.Top + rail.Height / 2);
-        Require(Math.Abs(offset) <= 1.1, $"dial vertical offset {offset:F2}");
+    private static Rect Bounds(FrameworkElement part, UIElement root) =>
+        new(part.TranslatePoint(new Point(), root), part.RenderSize);
 
-        foreach (var part in new FrameworkElement[] { window.Fill, window.Marker })
+    internal static void Check(MainWindow card, string description)
+    {
+        var root = card.Band;
+        var a = Bounds(card.Context, root);
+        var b = Bounds(card.Limits, root);
+        Require(a.Right <= b.Left || a.Bottom <= b.Top, $"overlap {description}");
+        foreach (var part in new FrameworkElement[] {card.ContextLabel, card.Percent, card.QuotaLabel, card.QuotaValue,
+                     card.Rail, card.QuotaRail})
         {
             if (part.Visibility != Visibility.Visible) continue;
-            var edge = Bounds(part).Right;
-            Require(edge <= rail.Right + .6, $"{part.Name} extends {edge - rail.Right:F2} past rail");
+            var rect = Bounds(part, root);
+            Require(rect.X >= -.5 && rect.Y >= -.5 && rect.Width > 0 && rect.Right <= root.ActualWidth + .5 &&
+                rect.Bottom <= root.ActualHeight + .5, $"{description}: {part.Name} outside strip {rect}");
+            if (part is TextBlock label)
+            {
+                var area = part == card.Percent || part == card.ContextLabel ? a : b;
+                Require(area.Contains(rect), $"{description}: {part.Name} {rect} outside button {area}");
+                CheckText(label, description);
+            }
         }
+    }
 
-        foreach (var neighbor in new FrameworkElement[] { window.Current, window.Limits, window.Redock, window.Fold, window.More })
+    private static void CheckText(TextBlock label, string description)
+    {
+        if (label.Text.Length == 0 || label.TextTrimming != TextTrimming.None) return;
+        var copy = new TextBlock
         {
-            if (neighbor.Visibility != Visibility.Visible || neighbor.ActualWidth == 0) continue;
-            double gap = Bounds(neighbor).Left - button.Right;
-            Require(gap >= -1e-6, $"button overlaps {neighbor.Name} by {-gap:F2}");
+            Text = label.Text, FontFamily = label.FontFamily, FontWeight = label.FontWeight,
+            FontSize = label.FontSize, TextWrapping = label.TextWrapping, LineHeight = label.LineHeight
+        };
+        VisualTreeHelper.SetRootDpi(copy, VisualTreeHelper.GetDpi(label));
+        TextOptions.SetTextFormattingMode(copy, TextOptions.GetTextFormattingMode(label));
+        copy.Measure(new Size(label.TextWrapping == TextWrapping.NoWrap ? double.PositiveInfinity : label.ActualWidth + .5,
+            double.PositiveInfinity));
+        Require(copy.DesiredSize.Width <= label.ActualWidth + 1 && copy.DesiredSize.Height <= label.ActualHeight + 1,
+            $"{description}: {label.Text} needs {copy.DesiredSize} but got {label.RenderSize}");
+    }
+
+    private static void CheckPanel(DependencyObject parent, Border sheet, string description)
+    {
+        for (int i = 0; i < VisualTreeHelper.GetChildrenCount(parent); i++)
+        {
+            var child = VisualTreeHelper.GetChild(parent, i);
+            if (child is UIElement { Visibility: Visibility.Collapsed }) continue;
+            if (child is TextBlock label)
+            {
+                CheckText(label, description);
+                var box = Bounds(label, sheet);
+                Require(box.X >= -1 && box.Right <= sheet.ActualWidth + 1 && box.Bottom <= sheet.ActualHeight + 1,
+                    $"panel overflow: {description}, {label.Text}, {box}");
+            }
+            CheckPanel(child, sheet, description);
         }
+    }
+
+    private static void Arrange(Border root, double width, double height = double.PositiveInfinity)
+    {
+        root.Measure(new Size(width, height));
+        root.Arrange(new Rect(0, 0, width, double.IsInfinity(height) ? root.DesiredSize.Height : height));
+        root.UpdateLayout();
+    }
+
+    private static void Capture(Border root, double scale, string? directory, string name)
+    {
+        if (directory == null) return;
+        var target = new RenderTargetBitmap((int)Math.Ceiling(root.ActualWidth * scale),
+            (int)Math.Ceiling((root.ActualHeight + root.Margin.Top + root.Margin.Bottom) * scale), 96 * scale, 96 * scale, PixelFormats.Pbgra32);
+        target.Render(root);
+        var encoder = new PngBitmapEncoder();
+        encoder.Frames.Add(BitmapFrame.Create(target));
+        using var file = File.Create(Path.Combine(directory, $"{name}-{100 * scale}.png"));
+        encoder.Save(file);
+    }
+
+    internal static void CheckDetails(SessionInfo session, Reading sample, string? directory)
+    {
+        var now = DateTimeOffset.Now;
+        var shortQuota = new Quota(46, now.AddMinutes(132), 300);
+        var both = sample with { Short = shortQuota };
+        foreach (double scale in new[] { 1.25, 1.5 })
+        {
+            var card = new MainWindow(preview: true);
+            var dpi = new DpiScale(scale, scale);
+            VisualTreeHelper.SetRootDpi(card.Band, dpi);
+            VisualTreeHelper.SetRootDpi(card.Sheet, dpi);
+            void Click(Button button) => button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            void Detail(string name)
+            {
+                Arrange(card.Sheet, card.Sheet.Width);
+                CheckPanel(card.Sheet, card.Sheet, name);
+                Capture(card.Sheet, scale, directory, name);
+            }
+            void Bar(string name)
+            {
+                Arrange(card.Band, card.Width, card.Height);
+                Check(card, name);
+                Capture(card.Band, scale, directory, name);
+            }
+
+            card.Preview(session, both, true, 400000);
+            Bar("strip");
+            Click(card.Context);
+            Detail("expanded");
+            card.Preview(session, both with { Compacting = true }, true, 400000);
+            Detail("compacting");
+            card.Preview(session, both, true, 400000);
+            Require(card.WeekDetail.Value.Text == "20%" && card.ShortDetail.Value.Text == "46%" &&
+                card.WeekDetail.Detail.Text.Contains("重置") && card.ShortDetail.Detail.Text.Contains("重置") &&
+                card.ContextDetail.Track.Threshold == .8, "two quotas, reset times and custom marker");
+            card.ToggleFold();
+            Bar("folded");
+            var x = Bounds(card.Percent, card.Band).Right;
+            var y = Bounds(card.QuotaValue, card.Band).Right;
+            card.Preview(session, both with { Used = 0, Weekly = sample.Weekly! with { UsedPercent = 0 } }, true, null);
+            Bar("zero");
+            Require(card.Percent.Text == "0%" && card.QuotaValue.Text == "0%" && card.WeekDetail.Track.Share == 0,
+                "real zero must be preserved");
+            card.Preview(session, both with { Used = 500000, Weekly = sample.Weekly! with { UsedPercent = 100 } }, true, 499999);
+            Bar("full");
+            Require(x == Bounds(card.Percent, card.Band).Right && y == Bounds(card.QuotaValue, card.Band).Right,
+                "fixed digit positions");
+            var missing = sample with { Used = null, Window = null, Weekly = null, Short = null };
+            card.Preview(session, missing, true, null);
+            Bar("empty-strip");
+            Click(card.Limits);
+            Detail("empty-panel");
+            Require(card.Compact.IsEnabled && card.Compact.Content.Equals("填入 /compact"), "no data button");
+            Require(card.QuotaLabel.Text == "额度已用" && card.Percent.Text == "无数据" &&
+                card.QuotaValue.Text == "无数据" && card.WeekDetail.Track.Share == null &&
+                card.ShortDetail.Track.Share == null && card.Rail.Share == null, "unknown is not zero");
+            card.Preview(session, missing, true, null, "连接中断", true);
+            Bar("offline");
+            Detail("offline-panel");
+            Require(card.Percent.Text == "异常" && card.QuotaValue.Text == "离线", "failure states");
+            card.Preview(session, missing, true, null, "未返回额度");
+            Require(card.QuotaValue.Text == "异常", "generic errors are not connectivity evidence");
+            card.Preview(session, sample with { Weekly = sample.Weekly! with { ResetsAt = now.AddMinutes(-2) } }, true, null);
+            Require(card.QuotaValue.Text == "待刷新" && card.QuotaRail.Share == null, "expired period");
+            var longName = string.Concat(Enumerable.Repeat("长会话 · CodexCockpit.ReleaseCandidate_1234567890 ", 8));
+            card.Preview(session with { Title = longName }, both with { Model = longName, Weekly = null }, true, null);
+            Bar("short-only");
+            Click(card.Limits);
+            Detail("short-panel");
+            Require(card.QuotaLabel.Text == "5 小时已用" && card.QuotaValue.Text == "46%" &&
+                y == Bounds(card.QuotaValue, card.Band).Right && card.QuotaLabel.ActualWidth >= 71,
+                "short window has a reserved label slot and aligned digits");
+            card.Preview(session, both, false, null);
+            Bar("light-strip");
+            Detail("light-panel");
+            card.Preview(session with { Title = longName }, both with { Model = longName.Replace("长会话", "长模型") }, true, null);
+            Click(card.More);
+            Detail("options");
+            Click(card.Body.Children.OfType<Button>().First());
+            Detail("long-session");
+            Require(!card.Body.Children.OfType<TextBlock>().Any(b => b.Text.Contains("窗口会话") || b.Text.Contains("长会话")),
+                "session picker has no duplicate title line");
+            Click(card.Context);
+            Require(!card.ContextDetail.Detail.Text.Contains("窗口会话") &&
+                !card.ContextDetail.ToolTip.ToString()!.Contains("长会话") && !card.Compact.ToolTip.ToString()!.Contains("长会话"),
+                "no title or match source in overview and tooltips");
+            card.ToggleFold();
+            foreach (int w in new[] { 60, 90, 145, 151, 152, 200, 265, 266, 268, 350, 356 })
+            {
+                card.Width = w;
+                card.Preview(session, both with { Weekly = null, Short = shortQuota with { Minutes = 10079 } }, false, null);
+                Arrange(card.Band, w, card.Height);
+                Check(card, $"long period {w} at {scale:P0}");
+            }
+        }
+        Console.WriteLine("OK  WPF 125% and 150%: labels, stable digits, reset, offline, missing, long text and panels");
     }
 }

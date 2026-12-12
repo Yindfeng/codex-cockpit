@@ -6,13 +6,15 @@ namespace CodexCockpit;
 /// <summary>Window and editor rectangles are physical pixels. Only the content breakpoints use DIPs.</summary>
 internal readonly record struct CardBounds(int X, int Y, int Width, int Height)
 {
-    internal const int TabWidth = 70, TabHeight = 26, FullHeight = 40;
+    internal const int FullWidth = 356, TabWidth = 268;
+    internal const int TwoRowsBelow = 266, VerticalBelow = 152;
+    internal static int HeightFor(double width, bool folded) =>
+        width < VerticalBelow ? 140 : width < TwoRowsBelow ? 60 : folded ? 32 : 36;
 
     internal static CardBounds Fit(Rect frame, Rect? editor, double scale, bool folded = false)
     {
         scale = Math.Clamp(scale, 1, 5);
         int gap = (int)Math.Round(7 * scale);
-        int h = (int)Math.Round((folded ? TabHeight : FullHeight) * scale);
         double side = Math.Min(12 * scale, frame.Width * .05);
         var available = new Rect(frame.Left + side, frame.Top, frame.Width - 2 * side, frame.Height);
         Rect input = editor is { IsEmpty: false } measured ? Rect.Intersect(frame, measured) : Rect.Empty;
@@ -21,20 +23,22 @@ internal readonly record struct CardBounds(int X, int Y, int Width, int Height)
         {
             x = input.Left;
             w = input.Width;
-            y = input.Top - gap - h;
-            if (y < frame.Top) return default;
+            y = input.Top - gap;
         }
         else
         {
             w = Math.Min(760 * scale, available.Width);
             x = frame.Left + (frame.Width - w) * .5;
             double bottomGap = Math.Min(142 * scale, frame.Height * .32);
-            y = Math.Max(frame.Top + gap, frame.Bottom - bottomGap - h);
+            y = frame.Bottom - bottomGap;
         }
         int left = (int)Math.Ceiling(x);
         int right = (int)Math.Floor(x + w);
-        if (folded) left = Math.Max(left, right - (int)Math.Round(TabWidth * scale));
-        if (right - left < 60 * scale || y + h > frame.Bottom) return default;
+        left = Math.Max(left, right - (int)Math.Round((folded ? TabWidth : FullWidth) * scale));
+        int h = (int)Math.Round(HeightFor((right - left) / scale, folded) * scale);
+        y -= h;
+        if (input.IsEmpty) y = Math.Max(frame.Top + gap, y);
+        if (right - left < 60 * scale || y < frame.Top || y + h > frame.Bottom) return default;
         return new(left, (int)Math.Floor(y), right - left, h);
     }
 

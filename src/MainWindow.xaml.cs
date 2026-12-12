@@ -19,7 +19,6 @@ public partial class MainWindow : Window
     private readonly CodexRpc _rpc = new();
     private readonly CancellationTokenSource _closed = new();
     private readonly DispatcherTimer _poll = new() { Interval = TimeSpan.FromSeconds(2) };
-    private readonly DispatcherTimer _animation = new() { Interval = TimeSpan.FromMilliseconds(65) };
     private readonly DispatcherTimer _position = new() { Interval = TimeSpan.FromMilliseconds(750) };
     private readonly DispatcherTimer _toastTimer = new() { Interval = TimeSpan.FromSeconds(4.5) };
 
@@ -30,24 +29,20 @@ public partial class MainWindow : Window
     private string _mode = "";
     private readonly string _codexHome = Environment.GetEnvironmentVariable("CODEX_HOME") is { Length: > 0 } home ?
         home : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".codex");
-    private string? _compacting;
     private long? _limit;
     private bool _configKnown, _configPending, _refreshing, _reread, _quotaPending;
     private Quota? _weekly, _short;
     private DateTimeOffset? _quotaAt;
     private DateTimeOffset _quotaTried = DateTimeOffset.MinValue, _configTried = DateTimeOffset.MinValue;
     private string? _quotaError, _configError;
-    private bool _fromAccount;
+    private bool _fromAccount, _sessionError;
     private bool _dark;
     private readonly bool _preview;
-    private bool Acting => _compacting != null || _saving || _launchDialog;
+    private bool Acting => _fillingCommand || _saving || _launchDialog;
     private static Brush Ink(string key) => (Brush)Application.Current.FindResource(key);
     private static Visibility ShowIf(bool yes) => yes ? Visibility.Visible : Visibility.Collapsed;
     private static string Clean(string value, int length) => value.Length <= length ? value : value[..(length - 1)] + "…";
     private int? Pct => CardModel.Percent(_reading?.Used, _reading?.Window);
-    private string CurrentName => _session == null ? "未选择会话" : Clean(_session.Title, 50);
-    private bool Working => _compacting == _session?.Id && _compacting != null || _reading?.Compacting == true;
-
     internal MainWindow(string? pin = null, bool preview = false)
     {
         _preview = preview;
@@ -66,7 +61,6 @@ public partial class MainWindow : Window
             }));
         }
         _poll.Tick += (_, _) => { ApplyTheme(false); _ = Refresh(); };
-        _animation.Tick += (_, _) => DrawKnob();
         _position.Tick += (_, _) => _ = Locate();
         _toastTimer.Tick += (_, _) => { Toast.IsOpen = false; _toastTimer.Stop(); };
         SizeChanged += (_, _) => Paint();
@@ -86,7 +80,6 @@ public partial class MainWindow : Window
             _closed.Cancel();
             _poll.Stop();
             _position.Stop();
-            _animation.Stop();
             _toastTimer.Stop();
             Flyout.IsOpen = Toast.IsOpen = false;
         };
@@ -108,7 +101,7 @@ public partial class MainWindow : Window
         if (IsInitialized) Paint();
     }
 
-    internal void Preview(SessionInfo session, Reading sample, bool dark, long? threshold)
+    internal void Preview(SessionInfo session, Reading sample, bool dark, long? threshold, string? quotaError = null, bool sessionError = false)
     {
         if (!_preview) throw new InvalidOperationException();
         _prefs.Theme = dark ? "深色" : "浅色";
@@ -116,6 +109,8 @@ public partial class MainWindow : Window
         _sessions = [session];
         _session = session;
         _reading = sample;
+        _quotaError = quotaError;
+        _sessionError = sessionError;
         _weekly = sample.Weekly;
         _short = sample.Short;
         _quotaAt = sample.At;
@@ -142,6 +137,7 @@ public partial class MainWindow : Window
             });
             if (_closed.IsCancellationRequested || !Monitoring || pin != _pin || title != _target?.ThreadTitle) return;
             (_sessions, _session, _mode, _reading) = result;
+            _sessionError = false;
             var now = DateTimeOffset.UtcNow;
             if (_reading is { At: { } at } r && (r.Weekly != null || r.Short != null) &&
                 (_quotaAt == null || at > _quotaAt) && at <= now.AddSeconds(30))
@@ -155,6 +151,7 @@ public partial class MainWindow : Window
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException)
         {
+            _sessionError = true;
             _session = null;
             _reading = null;
             Paint();
@@ -214,85 +211,71 @@ public partial class MainWindow : Window
     private void Paint()
     {
         if (Band == null) return;
-        double outer = Math.Round(Width);
-        bool foldButton = !_folded && outer >= 90;
-        bool alignButton = !_folded && _dragContext != null && outer >= 146;
-        // Reserve the tool buttons before picking which measurements still fit.
-        double width = outer - (foldButton ? Fold.Width : 0) - (alignButton ? Redock.Width : 0);
-        Strip.Margin = _folded ? new Thickness(0) : new Thickness(7, 0, 6, 0);
-        ExpandTab.Visibility = ShowIf(_folded);
-        Redock.Visibility = ShowIf(alignButton);
-        Fold.Visibility = ShowIf(foldButton);
-        Context.Visibility = Grip.Visibility = ShowIf(!_folded);
-        Grip.Cursor = CanDrag ? Cursors.SizeAll : Cursors.Arrow;
-        Grip.ToolTip = CanDrag ? "拖动可临时摆放 · 双击对齐输入框" : "位置已锁定 · 可在更多菜单解锁";
-        bool narrow = width < 608;
-        bool tiny = width < 492;
-        Threshold.Visibility = ShowIf(outer >= 350);
-        ProgressGroup.Visibility = ShowIf(width >= 145);
-        Limits.Visibility = ShowIf(width >= 255);
-        More.Visibility = ShowIf(width >= 94);
-        Context.Padding = width < 110 ? new Thickness(0, 4, 0, 4) : new Thickness(7, 4, 4, 4);
+        LayoutStrip();
         var r = _reading;
-        var now = DateTimeOffset.UtcNow;
         var pct = Pct;
-        var tone = CardModel.ContextTone(pct);
-        var label = _session == null ? (_pin == null ? "等待会话" : "固定会话不可用") :
-            (_mode == "已固定" ? "已固定 · " + CurrentName :
-             _mode == "窗口会话" ? (_reading?.Busy == true ? "运行中" : "窗口会话") : "最近活动");
-        Current.Visibility = ShowIf(outer >= 690);
-        SessionLabel.Text = label;
-        StatusDot.Fill = Ink(_session == null ? "Dim" : _mode == "最近活动" ? "Amber" : r?.Busy == true ? "Active" : "Iris");
-        Context.ToolTip = Current.ToolTip = _session == null ? "选择一个本地 Codex 会话" :
-            $"{_mode} · {CurrentName}\n{r?.Model ?? _session.Model}   {r?.Used:N0} / {r?.Window:N0} tokens\n点击查看详情或固定会话";
-        Percent.Text = TabValue.Text = pct.HasValue ? $"{pct}%" : "—";
-        Percent.Foreground = TabValue.Foreground = Ink(tone);
-        Used.Text = CardModel.Number(r?.Used) + " /";
-        Used.Visibility = ShowIf(!tiny);
-        Capacity.Text = CardModel.Number(r?.Window);
-        Threshold.ToolTip = $"模型窗口 {CardModel.Number(r?.Window)} · 自动压缩阈值 {LimitLabel()}\n点击设置 Codex 用户配置";
-        // Leave room for both button hit boxes even with a three-digit percentage.
-        Rail.Width = width < 255 ? Math.Clamp(width - 134, 11, 88)
-            : outer < 350 ? Math.Clamp(width - 214, 25, 84)
-            : tiny ? Math.Clamp(width - 283, 16, 48)
-            : narrow || (outer >= 690 && width < 665) ? 72 : width < 710 ? 96 : 120;
-        ProgressGroup.Margin = new Thickness(narrow ? 6 : 14, 0, 0, 0);
-        Rail.ToolTip = Threshold.ToolTip;
-        Fill.Width = r?.Used > 0 && r.Window > 0 ? Math.Max(2, Rail.Width * Math.Min(1, r.Used.Value / (double)r.Window.Value)) : 0;
-        Fill.Background = Ink(Working ? "Knob" : tone == "Accent" ? "Bar" : tone);
-        bool marked = _configKnown && _limit > 0 && r?.Window > 0 && _limit < r.Window;
-        Marker.Visibility = ShowIf(marked);
-        if (marked)
-        {
-            double center = Rail.Width * _limit!.Value / r!.Window!.Value;
-            // Position from the nearer edge so independent DPI rounding cannot push the
-            // marker beyond the track at either end.
-            bool fromLeft = center <= Rail.Width / 2;
-            double inset = Math.Max(0, Math.Min(center, Rail.Width - center) - Marker.Width / 2);
-            Marker.HorizontalAlignment = fromLeft ? HorizontalAlignment.Left : HorizontalAlignment.Right;
-            Marker.Margin = fromLeft ? new Thickness(inset, 0, 0, 0) : new Thickness(0, 0, inset, 0);
-        }
-        DrawKnob();
+        double? contextShare = pct.HasValue ? r!.Used!.Value / (double)r.Window!.Value : null;
+        double? marker = _configKnown && _limit > 0 && r?.Window > _limit
+            ? _limit.Value / (double)r.Window.Value : null;
+        Percent.Text = pct.HasValue ? $"{pct}%" : _sessionError ? "异常" : "无数据";
+        Rail.Set(contextShare);
+        System.Windows.Automation.AutomationProperties.SetName(Context, $"上下文 {Percent.Text}，展开用量详情");
+        UpdateCompactButton();
 
+        var now = DateTimeOffset.UtcNow;
         var q = _weekly ?? _short;
         bool stale = _quotaAt is null || now - _quotaAt > TimeSpan.FromMinutes(15) || q?.ResetsAt <= now;
         int? share = q == null || q.ResetsAt <= now ? null : CardModel.Rounded(q.UsedPercent);
         UpdateTray(pct, q, share, stale);
-        var quotaTone = stale ? "Dim" : CardModel.LimitTone(share);
-        QuotaLabel.Text = _weekly != null || q == null ? "每周" : Interval(q);
-        QuotaLabel.Visibility = ShowIf(!tiny);
-        QuotaValue.Text = share.HasValue ? $"{share}%" : "—";
-        QuotaValue.Foreground = Ink(quotaTone);
-        Ring.Set(Dial.Face.Weekly, Ink(quotaTone == "Iris" ? "Ring" : quotaTone),
-            share.HasValue ? q!.UsedPercent / 100 : 0, q == null ? 0 : CardModel.ElapsedShare(q, now));
-        Countdown.Text = CardModel.Countdown(q?.ResetsAt, now);
-        Reset.Visibility = ShowIf(!narrow && Countdown.Text.Length > 0);
-        Limits.ToolTip = q == null ? "额度暂不可用，点击查看详情" :
-            $"外环是已用额度，内环是已过时间\n{QuotaSource()}\n{(stale ? "数据较早，点击刷新" : "点击查看账户额度")}";
+        QuotaLabel.Text = q == null ? "额度已用" : Interval(q) + "已用";
+        QuotaValue.Text = QuotaText(q, now);
+        QuotaValue.Foreground = Ink(stale ? "Dim" : "Text");
+        QuotaRail.Set(share.HasValue ? q!.UsedPercent / 100 : null);
+        System.Windows.Automation.AutomationProperties.SetName(Limits, $"{QuotaLabel.Text} {QuotaValue.Text}，展开用量详情");
+
+        if (_page == "overview")
+            UpdateOverview(now, contextShare, marker, stale);
+    }
+
+    private void LayoutStrip()
+    {
+        bool rows = Width < CardBounds.TwoRowsBelow;
+        bool vertical = Width < CardBounds.VerticalBelow;
+        double height = CardBounds.HeightFor(Width, _folded);
+        if (Height != height) Height = height;
+        Strip.RowDefinitions[1].Height = rows ? new GridLength(1, GridUnitType.Star) : new GridLength(0);
+        Grid.SetColumnSpan(Context, rows ? 3 : 1);
+        Grid.SetColumnSpan(Limits, rows ? 3 : 1);
+        Grid.SetColumn(Limits, rows ? 0 : 2);
+        Grid.SetRow(Limits, rows ? 1 : 0);
+        ContextGroup.Orientation = QuotaGroup.Orientation = vertical ? Orientation.Vertical : Orientation.Horizontal;
+        QuotaLabel.MinWidth = vertical ? 0 : 72;
+        QuotaLabel.TextWrapping = vertical ? TextWrapping.Wrap : TextWrapping.NoWrap;
+        QuotaLabel.TextAlignment = Percent.TextAlignment = QuotaValue.TextAlignment =
+            vertical ? TextAlignment.Center : TextAlignment.Right;
+        Grip.Visibility = ShowIf(!rows);
+        Grip.Cursor = CanDrag ? Cursors.SizeAll : Cursors.Arrow;
+        Grip.ToolTip = CanDrag ? "拖动可临时摆放 · 双击对齐输入框" : "右键打开设置";
+        Rail.Visibility = QuotaRail.Visibility = ShowIf(!_folded && Width >= 350);
     }
 
     private static string Interval(Quota q) => q.Minutes == 10080 ? "每周" :
-        q.Minutes % 60 == 0 ? $"{q.Minutes / 60}小时" : $"{q.Minutes}分";
+        q.Minutes % 60 == 0 ? $"{q.Minutes / 60} 小时" : $"{q.Minutes} 分";
+
+    private string QuotaText(Quota? q, DateTimeOffset now)
+    {
+        if (q != null) return q.ResetsAt <= now ? "待刷新" : $"{CardModel.Rounded(q.UsedPercent)}%";
+        return QuotaFailure ?? "无数据";
+    }
+
+    // A missing sample or a generic account error alone does not establish an offline connection.
+    private string? QuotaFailure => _quotaError switch
+    {
+        null => null,
+        var error when error.Contains("离线") || error.Contains("连接中断") ||
+            error.Contains("offline", StringComparison.OrdinalIgnoreCase) => "离线",
+        _ => "异常"
+    };
     private string LimitLabel() => !_configKnown ? (_configPending ? "读取中" : "未知") :
         _limit != null ? CardModel.Number(_limit) : "自动";
     private string QuotaSource() => _quotaAt is null ? "未取得额度数据" :
@@ -315,7 +298,6 @@ public partial class MainWindow : Window
     {
         if (e.Key != Key.Escape) return;
         Flyout.IsOpen = Toast.IsOpen = false;
-        DrawKnob();
         e.Handled = true;
     }
 }

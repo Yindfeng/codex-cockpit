@@ -52,7 +52,7 @@ public partial class MainWindow
         var input = _target?.Composer;
         return System.Text.Json.JsonSerializer.Serialize(new
         {
-            version = "1.4.1", host = _host.ToString(), tray = TrayVisible, bar = IsVisible && Opacity > 0,
+            version = "1.5.0", host = _host.ToString(), tray = TrayVisible, bar = IsVisible && Opacity > 0,
             taskbar = ShowInTaskbar, theme = _dark ? "dark" : "light", mode = _prefs.Theme,
             follows = _dragContext == null, locked = _prefs.PositionLocked, folded = _folded,
             withCodex = CodexLaunch.Enabled, telemetry = _reading?.Used.HasValue == true,
@@ -121,6 +121,8 @@ public partial class MainWindow
                 _sessions = [];
                 _weekly = _short = null;
                 _quotaAt = null;
+                _quotaError = null;
+                _sessionError = false;
             }
             _frame = _target = null;
             _showUntil = _nextProbe = _lastMeasured = 0;
@@ -132,7 +134,6 @@ public partial class MainWindow
         {
             ClearPicker();
             _poll.Stop();
-            _animation.Stop();
             _trayPanel?.Close();
             Flyout.IsOpen = Toast.IsOpen = false;
         }
@@ -262,8 +263,6 @@ public partial class MainWindow
         Paint();
     }
 
-    private void RedockClick(object sender, RoutedEventArgs e) => Follow();
-
     private void Follow()
     {
         Flyout.IsOpen = false;
@@ -273,15 +272,12 @@ public partial class MainWindow
         _ = Locate();
     }
 
-    private void FoldClick(object sender, RoutedEventArgs e) => ToggleFold();
-
     internal void ToggleFold()
     {
         Flyout.IsOpen = Toast.IsOpen = false;
         if (!_folded) _expandedWidth = Width;
         _folded = !_folded;
-        Height = _folded ? CardBounds.TabHeight : CardBounds.FullHeight;
-        Width = _folded ? CardBounds.TabWidth : _expandedWidth;
+        Width = _folded ? Math.Min(Width, CardBounds.TabWidth) : _expandedWidth;
         Follow();
     }
 

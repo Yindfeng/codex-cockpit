@@ -25,9 +25,6 @@ public static class CardModel
             ? (int)Math.Round(Math.Clamp(100d * used.Value / window.Value, 0, 999), MidpointRounding.AwayFromZero) : null;
 
     public static int Rounded(double n) => (int)Math.Round(Math.Clamp(n, 0, 100), MidpointRounding.AwayFromZero);
-    public static string ContextTone(int? pct) => pct switch { null => "Dim", >= 80 => "Red", >= 60 => "Amber", _ => "Accent" };
-    public static string LimitTone(int? pct) => pct switch { null => "Dim", >= 90 => "Red", >= 75 => "Amber", _ => "Iris" };
-
     public static double ElapsedShare(Quota q, DateTimeOffset now) =>
         q.ResetsAt is { } end && q.Minutes > 0 ?
         Math.Clamp(1 - (end - now).TotalMinutes / q.Minutes, 0, 1) : 0;
@@ -103,31 +100,32 @@ internal sealed class Preferences
 
     public static void ApplyTheme(bool dark)
     {
-        var resources = Application.Current.Resources;
-        void Tone(string key, string day, string night)
+        foreach (var key in Palette.Keys)
         {
-            var brush = (SolidColorBrush)new BrushConverter().ConvertFromString(dark ? night : day)!;
+            var brush = new SolidColorBrush(ColorFor(key, dark));
             brush.Freeze();
-            resources[key] = brush;
+            Application.Current.Resources[key] = brush;
         }
-        // Warm neutrals, with the reference card's terracotta fill and blue plan ring.
-        Tone("Band", "#EFEEEC", "#222220");
-        Tone("Surface", "#FFFFFF", "#242422");
-        Tone("Bar", "#D97757", "#D97757");
-        Tone("Edge", "#DEDCD7", "#3D3C39");
-        Tone("BandEdge", "#E9E7E3", "#2D2D2A");
-        Tone("Subtle", "#F1F0ED", "#32312F");
-        Tone("Text", "#1A1A19", "#F2F1EC");
-        Tone("Dim", "#666666", "#ACABA5");
-        Tone("Chip", "#E4E3DF", "#343331");
-        Tone("Hover", "#DBDAD6", "#41403C");
-        Tone("Accent", "#B65231", "#E88764");
-        Tone("Iris", "#2A4FA3", "#ABC0FF");
-        Tone("Ring", "#6486F0", "#7897FF");
-        Tone("Amber", "#975913", "#E7AF43");
-        Tone("Red", "#C1323A", "#FA7176");
-        Tone("Active", "#49856D", "#7CB99F");
-        Tone("Track", "#43888888", "#44888888");
-        Tone("Knob", "#C470706E", "#DE989893");
+    }
+
+    private static readonly Dictionary<string, (string Light, string Dark)> Palette = new()
+    {
+        ["Band"]     = ("#FAFAFB", "#131316"),
+        ["Surface"]  = ("#FFFFFF", "#19191C"),
+        ["Edge"]     = ("#DFE0E5", "#333339"),
+        ["Subtle"]   = ("#E9EBFF", "#282745"),
+        ["Hover"]    = ("#F1F2FF", "#222239"),
+        ["Text"]     = ("#191A21", "#F1F2F5"),
+        ["Dim"]      = ("#595C69", "#B2B4BF"),
+        ["Focus"]    = ("#5944D9", "#6954EB"),
+        ["Accent"]   = ("#704FF3", "#7B5CFB"),
+        ["ArcStart"] = ("#4954E6", "#5D5FF1"),
+        ["Track"]    = ("#E1E2E8", "#35353E")
+    };
+
+    internal static Color ColorFor(string key, bool dark)
+    {
+        var pair = Palette[key];
+        return (Color)ColorConverter.ConvertFromString(dark ? pair.Dark : pair.Light);
     }
 }

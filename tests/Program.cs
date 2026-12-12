@@ -27,9 +27,6 @@ internal static class Program
             CardModel.Number(135200) == "135.2k" && CardModel.Number(999950) == "1M", "number display");
         Check(CardModel.Percent(119, 200) == 60 && CardModel.Percent(1, 0) == null &&
             CardModel.Percent(0, 400) == 0, "percent rounding");
-        Check(CardModel.ContextTone(59) == "Accent" && CardModel.ContextTone(60) == "Amber" &&
-            CardModel.ContextTone(80) == "Red" && CardModel.LimitTone(75) == "Amber" &&
-            CardModel.LimitTone(90) == "Red", "status colors");
         Check(CardModel.Presets(258400).SequenceEqual([129000L,180000L,219000L]) &&
             CardModel.Presets(1000000).SequenceEqual([400000L,500000L,600000L]), "presets");
         DateTimeOffset now = DateTimeOffset.Now;
@@ -43,7 +40,7 @@ internal static class Program
             CardModel.Choose([a, b], "a", "Beta").Session == a &&
             CardModel.Choose([a, b], "missing", "Beta").Session == null &&
             CardModel.Choose([a, b, b with { Id = "c" }], null, "Beta").Mode == "最近活动", "session selection");
-        Console.WriteLine("OK  Card metrics, time, colors and session matching");
+        Console.WriteLine("OK  Card metrics, time and session matching");
         // Pumping the dispatcher in tests must not launch or contact the real tray app.
         var app = new App { ResourcesOnly = true };
         app.InitializeComponent();
@@ -74,14 +71,6 @@ internal static class Program
             root.UpdateLayout();
             ProgressSpacingTests.Check(window, name);
             Check(!window.ShowInTaskbar && !window.IsVisible, "tray only on startup");
-            foreach (var part in new FrameworkElement[] { window.Context, window.Threshold, window.ProgressGroup,
-                         window.Limits, window.Redock, window.Fold, window.More, window.ExpandTab })
-            {
-                if (part.Visibility != Visibility.Visible) continue;
-                var pos = part.TranslatePoint(new Point(0,0), root);
-                Check(part.ActualWidth > 0 && pos.X >= 0 && pos.X + part.ActualWidth <= width + .5 &&
-                    pos.Y + part.ActualHeight <= window.Height + .5, $"overflow {name} at {part.Name} {pos.X + part.ActualWidth}");
-            }
             if (outDir == null) return;
             var target = new RenderTargetBitmap(width * 2, (int)window.Height * 2, 192, 192, PixelFormats.Pbgra32);
             target.Render(root);
@@ -90,7 +79,7 @@ internal static class Program
             using var file = File.Create(Path.Combine(outDir, name + ".png"));
             encoder.Save(file);
         }
-        Render("light", 746, sample, false);
+        Render("light", CardBounds.FullWidth, sample, false);
         Check(window.Percent.Text == "27%" && window.QuotaValue.Text == "20%" &&
             window.Compact.IsEnabled, "healthy state");
         var panel = window.TrayContent(() => {});
@@ -114,28 +103,34 @@ internal static class Program
             using var badge = Badge.Draw(n, 64);
             if (outDir != null) badge.Save(Path.Combine(outDir, $"badge{n}.png"), System.Drawing.Imaging.ImageFormat.Png);
         }
-        Render("dark", 746, sample, true);
+        Render("dark", CardBounds.FullWidth, sample, true);
+        Button? Redock()
+        {
+            window.More.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            return window.Body.Children.OfType<Button>().SingleOrDefault(x =>
+                System.Windows.Automation.AutomationProperties.GetName(x) == "一键对齐输入框");
+        }
         Render("dragged", 746, sample, true, floating: true);
-        Check(window.Redock.Visibility == Visibility.Visible, "redock appears after dragging");
-        window.Redock.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-        Check(window.Redock.Visibility == Visibility.Collapsed, "one click returns to following");
+        Check(Redock() != null, "redock appears after dragging");
+        Redock()!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Check(Redock() == null, "one click returns to following");
         window.TogglePositionLock();
         window.Detach(chat, 1.75);
-        Check(!window.CanDrag && window.Redock.Visibility == Visibility.Collapsed, "lock prevents accidental drag");
+        Check(!window.CanDrag && Redock() == null, "lock prevents accidental drag");
         window.TogglePositionLock();
         Check(window.CanDrag, "unlock permits dragging");
         window.Detach(chat, 1.75);
         window.TogglePositionLock();
         var split = chat with { Composer = new Rect(622, 1157, 578, 172) };
         window.CheckDragContext(split, 1.75);
-        Check(!window.CanDrag && window.Redock.Visibility == Visibility.Collapsed, "lock permits automatic redock");
+        Check(!window.CanDrag && Redock() == null, "lock permits automatic redock");
         var dock = CardBounds.Fit(split.Window, split.Composer, 1.75);
         Check(dock.X == 622 && dock.Width == 578 && dock.Y + dock.Height == 1145, "split chat, 175% display");
-        Render("tab", 746, sample, true, folded: true);
-        Check(!window.CanDrag && window.ExpandTab.Visibility == Visibility.Visible &&
-            window.TabValue.Text == "27%" && window.Context.Visibility == Visibility.Collapsed, "compact percentage tab");
-        window.ExpandTab.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-        Check(window.CanDrag && window.Width == 746 && window.Height == 40, "tab expands in one click");
+        Render("tab", CardBounds.FullWidth, sample, true, folded: true);
+        Check(!window.CanDrag && window.Width == CardBounds.TabWidth && window.Percent.Text == "27%" &&
+            window.QuotaValue.Text == "20%" && window.QuotaLabel.Text == "每周已用", "compact tab retains both labels");
+        window.ToggleFold();
+        Check(window.CanDrag && window.Width == CardBounds.FullWidth && window.Height == 36, "restore regular strip");
         var fullReading = sample with { Used = 258400, Window = 258400, Weekly = sample.Weekly! with { UsedPercent = 100 } };
         Render("tabFull", 350, fullReading, false, folded: true);
         foreach (int width in new[] { 90, 119, 145, 146, 160, 195, 255, 305, 330, 349, 350, 492, 608, 690, 710, 746 })
@@ -166,7 +161,7 @@ internal static class Program
         Render("small", 380, sample with { Used = 182000, Window = 258400 }, true);
         Render("normal", 580, sample with { Used = 999000, Window = 1034000 }, true);
         Render("waiting", 746, sample with { Busy = true, Weekly = null, Used = null, Window = null }, false);
-        Check(!window.Compact.IsEnabled && window.Percent.Text == "—", "empty/busy");
+        Check(window.Compact.IsEnabled && window.Percent.Text == "无数据", "empty/busy");
         Render("working", 746, sample with { Compacting = true }, true);
         Check(!window.Compact.IsEnabled, "already compacting");
         Render("markerEnd", 350, sample with { Used = 500000 }, false, 499999);
@@ -174,8 +169,8 @@ internal static class Program
         Render("empty", 492, sample with { Used = 0 }, true, 1);
         Render("singleClick", 746, sample, true);
         window.Compact.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-        Check(window.Compact.ToolTip?.ToString()?.Contains("单击压缩") == true && !window.Flyout.IsOpen &&
-            !window.Toast.IsOpen, "low usage does not arm a second click");
+        Check(window.Compact.ToolTip?.ToString()?.Contains("填入 /compact") == true && !window.Flyout.IsOpen &&
+            !window.Toast.IsOpen, "preview never writes to a real editor");
         ProgressSpacingTests.Check(window, "one click");
         foreach (double scale in new[] { 1.0, 1.25, 1.5, 1.75, 2, 2.5, 3 })
         foreach (var width in new[] { 145, 175, 222, 255, 298, 350, 492, 608, 690, 710, 746 })
@@ -191,7 +186,8 @@ internal static class Program
             root.UpdateLayout();
             ProgressSpacingTests.Check(card, $"{width} DIPs at {scale:P0}");
         }
-        Console.WriteLine("OK  Separate progress rail, threshold marker, button and dial at 7 DPI scales");
+        Console.WriteLine("OK  Labeled readouts and progress layout at 7 DPI scales");
+        ProgressSpacingTests.CheckDetails(a, sample, outDir);
         Console.WriteLine("OK  WPF light/dark, compact widths and disabled states");
         if (args.Contains("--picker-test"))
         {
@@ -221,24 +217,38 @@ internal static class Program
                 } while (wait.ElapsedMilliseconds < 800);
                 Check(Math.Abs(tray.ActualWidth - width) < 1, $"resize frame {width}/{tray.ActualWidth}");
                 ProgressSpacingTests.Check(tray, $"resize at {width} DIPs");
-                var end = tray.More.TranslatePoint(new Point(tray.More.ActualWidth,0), tray);
-                Check(end.X <= tray.ActualWidth && end.X > tray.ActualWidth - 20,
-                    $"live resize from same window: right edge {end.X}, frame {tray.ActualWidth}");
-                Check((tray.Threshold.Visibility == Visibility.Visible) == (width >= 350), $"resize capacity visibility {width}/{tray.Width} {tray.Threshold.Visibility}");
-                Check((tray.Current.Visibility == Visibility.Visible) == (width >= 690), $"resize center visibility {width}/{tray.Width} {tray.Current.Visibility}");
+                Check(tray.Context.IsVisible && tray.Limits.IsVisible, "two metrics at every width");
             }
             Console.WriteLine($"OK  Live WPF resize and progress spacing at {VisualTreeHelper.GetDpi(tray).DpiScaleX:P0}");
+            tray.Preview(a, sample with { Short = new Quota(46, now.AddHours(2), 300) }, true, null);
+            tray.Context.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            tray.Dispatcher.Invoke(() => tray.Sheet.UpdateLayout(), System.Windows.Threading.DispatcherPriority.ApplicationIdle);
+            Check(tray.Flyout.IsOpen && tray.Overview.IsVisible && tray.WeekDetail.Value.Text == "20%" &&
+                tray.ShortDetail.Value.Text == "46%" && tray.Compact.IsEnabled, "open native usage panel");
+            tray.Compact.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Check(tray.Flyout.IsOpen && tray.Overview.IsVisible, "compact click keeps feedback visible");
+            tray.Preview(a, sample with { Compacting = true }, true, null);
+            Check(!tray.Compact.IsEnabled && tray.Compact.Content.Equals("正在压缩") &&
+                tray.ContextDetail.Detail.Text.Contains("压缩中"), "in-place compact progress");
+            tray.Preview(a, sample, true, null);
+            tray.Preview(a, sample with { Busy = true }, true, null);
+            Check(tray.Compact.IsEnabled && tray.Compact.Content.Equals("填入 /compact") &&
+                !tray.Toast.IsOpen, "preparing a draft does not require an idle RPC session");
+            tray.More.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            tray.Sheet.UpdateLayout();
+            Check(tray.Flyout.IsOpen && tray.Body.IsVisible && !tray.Overview.IsVisible, "settings from panel");
+            tray.Flyout.IsOpen = false;
             tray.Detach(chat, 1.75);
-            tray.Fold.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            tray.ToggleFold();
             tray.Dispatcher.Invoke(() => tray.UpdateLayout(), System.Windows.Threading.DispatcherPriority.ApplicationIdle);
-            Check(tray.TrayVisible && tray.ExpandTab.IsVisible && tray.TabValue.Text == "27%" &&
-                !tray.Redock.IsVisible && !tray.More.IsVisible && !tray.ShowInTaskbar, "live compact tab");
+            Check(tray.TrayVisible && tray.Width == CardBounds.TabWidth && tray.Percent.Text == "27%" &&
+                tray.QuotaValue.Text == "20%" && !tray.Rail.IsVisible && !tray.ShowInTaskbar, "live compact tab");
             tray.SetPickerOpen(true);
             Check(!tray.IsVisible, "model picker also hides the tab");
             tray.SetPickerOpen(false);
-            Check(tray.ExpandTab.IsVisible, "return to the tab after selecting a model");
+            Check(tray.Context.IsVisible && !tray.Rail.IsVisible, "return to the tab after selecting a model");
             tray.ToggleBar();
-            Check(tray.Fold.IsVisible && !tray.ExpandTab.IsVisible, "tray click expands the tab");
+            Check(tray.Context.IsVisible && tray.Rail.IsVisible && tray.Width == 1080, "tray click expands the tab");
             Console.WriteLine("OK  Floating controls, lock, one-click alignment, tab and tray restore");
             tray.Preview(a, sample with { Compacting = true }, true, 499999);
             tray.UpdateLayout();

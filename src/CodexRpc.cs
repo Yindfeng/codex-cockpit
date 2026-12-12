@@ -10,11 +10,6 @@ using Microsoft.Win32;
 
 namespace CodexCockpit;
 
-internal sealed class ActiveWriterException : InvalidOperationException
-{
-    internal ActiveWriterException() : base("会话已由其他客户端打开。请在对应窗口选择 /compact 或 /压缩。") { }
-}
-
 /// <summary>Short-lived, serialized JSON-RPC conversations with the official Codex CLI.</summary>
 public sealed class CodexRpc
 {
@@ -96,59 +91,6 @@ public sealed class CodexRpc
         return true;
     }, 20, ct);
 
-    public Task CompactAsync(string threadId, CancellationToken ct) => RunAsync(async pipe =>
-    {
-        if (!Guid.TryParseExact(threadId, "D", out _)) throw new ArgumentException("无效的会话 ID。");
-        var read = await pipe.Call("thread/read", new { threadId, includeTurns = false });
-        var thread = Field(read, "thread");
-        const string busy = "会话正在运行或状态不明，请等当前任务结束后再压缩。";
-        string? state = Text(Field(thread, "status"), "type");
-        if (Text(thread, "id") != threadId || state is not ("idle" or "notLoaded"))
-            throw new InvalidOperationException(busy);
-        // A second server cannot see the desktop's active turn. Check its local log
-        // and let Codex itself enforce exclusive ownership on resume.
-        if (state == "notLoaded")
-        {
-            if (Text(thread, "path") is not { Length: > 0 } path) throw new InvalidOperationException(busy);
-            var local = new Telemetry(Home).Read(new SessionInfo(threadId, "", "", path, DateTime.UtcNow));
-            if (local is not { Busy: false, Compacting: false, Used: > 0 })
-                throw new InvalidOperationException(busy);
-        }
-        var resumed = await pipe.Call("thread/resume", new { threadId, excludeTurns = true });
-        thread = Field(resumed, "thread");
-        if (Text(thread, "id") != threadId || Text(Field(thread, "status"), "type") != "idle")
-            throw new InvalidOperationException(busy);
-
-        // The start reply is only an acknowledgement. The matching compaction item
-        // and successful turn must both arrive, even if they precede the reply.
-        string? compactedTurn = null;
-        bool done = false;
-        void Observe(JsonElement notification)
-        {
-            var p = Field(notification, "params");
-            if (Text(p, "threadId") != threadId) return;
-            switch (Text(notification, "method"))
-            {
-                case "error" when Field(p, "willRetry").ValueKind != JsonValueKind.True:
-                    throw new InvalidOperationException("Codex 压缩失败，请查看会话中的错误。");
-                case "thread/compacted":
-                case "item/completed" when Text(Field(p, "item"), "type") == "contextCompaction":
-                    compactedTurn = Text(p, "turnId");
-                    break;
-                case "turn/completed":
-                    var turn = Field(p, "turn");
-                    if (compactedTurn == null || Text(turn, "id") != compactedTurn || Text(turn, "status") != "completed")
-                        throw new InvalidOperationException("未确认压缩完成，请在 Codex 中查看会话。");
-                    done = true;
-                    break;
-            }
-        }
-        await pipe.Call("thread/compact/start", new { threadId }, Observe);
-        while (!done) Observe(await pipe.Receive());
-        return true;
-    }, 180, ct);
-
-    // Keep process discovery, startup, and the pre-compaction disk check off the WPF thread.
     private Task<T> RunAsync<T>(Func<Connection, Task<T>> action, int seconds, CancellationToken ct) =>
         Task.Run(async () =>
         {
@@ -262,13 +204,13 @@ public sealed class CodexRpc
         {
             await Call("initialize", new
             {
-                clientInfo = new { name = "codex_cockpit", title = "Codex Cockpit", version = "1.4.1" },
+                clientInfo = new { name = "codex_cockpit", title = "Codex Cockpit", version = "1.5.0" },
                 capabilities = new { experimentalApi = false }
             });
             await Send(new { method = "initialized", @params = new { } });
         }
 
-        public async Task<JsonElement> Receive()
+        private async Task<JsonElement> Receive()
         {
             string line = await reader.ReadLineAsync(ct).AsTask().WaitAsync(ct) ?? throw new EndOfStreamException();
             var msg = JsonSerializer.Deserialize<JsonElement>(line);
@@ -277,24 +219,19 @@ public sealed class CodexRpc
             return msg;
         }
 
-        public async Task<JsonElement> Call(string method, object args, Action<JsonElement>? observe = null)
+        public async Task<JsonElement> Call(string method, object args)
         {
             var id = ++_id;
             await Send(new { id, method, @params = args });
             while (true)
             {
                 var msg = await Receive();
-                if (Number(msg, "id") != id) { observe?.Invoke(msg); continue; }
+                if (Number(msg, "id") != id) continue;
                 if (Field(msg, "result") is { ValueKind: JsonValueKind.Object } result) return result;
                 var error = Field(msg, "error");
-                if (method == "thread/resume" && Number(error, "code") == -32600 &&
-                    Text(error, "message")?.Contains("already has an active writer", StringComparison.OrdinalIgnoreCase) == true)
-                    throw new ActiveWriterException();
                 // Never display raw server errors. They can contain paths or config values.
                 throw new InvalidOperationException(method switch
                 {
-                    "thread/resume" => "Codex 无法载入会话，未提交压缩。请检查会话状态或在原会话中使用 /compact。",
-                    "thread/compact/start" => "Codex 未接受压缩请求，请在原会话中使用 /compact。",
                     "config/value/write" => "Codex 拒绝修改，配置可能已更新。请刷新后重试。",
                     "account/rateLimits/read" => "Codex 未返回额度，请检查登录状态与网络。",
                     _ => "Codex 请求失败，请确认版本、配置与会话状态。"

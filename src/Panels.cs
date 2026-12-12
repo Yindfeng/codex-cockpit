@@ -19,9 +19,16 @@ public partial class MainWindow
     private static Button ButtonRow(string label, Action action, string? detail = null, bool selected = false)
     {
         var content = new DockPanel();
-        if (detail != null || selected)
+        if (selected)
         {
-            var tail = Label((detail ?? "") + (selected ? "   ✓" : ""), selected ? "Iris" : "Dim", 12);
+            var check = Label("✓", "Accent", 14, true);
+            check.Margin = new Thickness(10, 0, 0, 0);
+            DockPanel.SetDock(check, Dock.Right);
+            content.Children.Add(check);
+        }
+        if (detail != null)
+        {
+            var tail = Label(detail, "Dim", 12);
             tail.Margin = new Thickness(10, 0, 0, 0);
             DockPanel.SetDock(tail, Dock.Right);
             content.Children.Add(tail);
@@ -41,17 +48,72 @@ public partial class MainWindow
         return button;
     }
 
-    private void Start(string page, FrameworkElement source, string heading, int width = 310)
+    private void PreparePage(string page, int width)
     {
         _page = page;
         Toast.IsOpen = false;
         Body.Children.Clear();
         Sheet.Width = width;
-        Flyout.PlacementTarget = _folded || source.Visibility != Visibility.Visible ? Band : source;
+        Overview.Visibility = ShowIf(page == "overview");
+        Body.Visibility = ShowIf(page != "overview");
+        PageScroll.MaxHeight = Math.Max(120, SystemParameters.WorkArea.Height * .8 - 30);
+        PageScroll.ScrollToTop();
+        // Anchor the right edge to the strip, even when navigating away from a button in the popup.
+        Flyout.HorizontalOffset = Band.ActualWidth - width;
+    }
+
+    private void CloseSheet(object sender, RoutedEventArgs e) => Flyout.IsOpen = false;
+
+    private void OpenOverview(object sender, RoutedEventArgs e)
+    {
+        _inputHint = null;
+        PreparePage("overview", CardBounds.FullWidth);
+        Paint();
+        Present();
+    }
+
+    private void RefreshLimits(object sender, RoutedEventArgs e)
+    {
+        Flyout.IsOpen = false;
+        _ = ReadQuota(true);
+    }
+
+    private void UpdateOverview(DateTimeOffset now, double? share, double? marker, bool stale)
+    {
+        string state = _inputHint ?? (_sessionError ? "读取异常" : _session == null ? "等待会话" :
+            _reading?.Compacting == true ? "压缩中" : _reading?.Busy == true ? "运行中" : "");
+        string detail = share == null ? state :
+            $"{CardModel.Number(_reading!.Used)} / {CardModel.Number(_reading.Window)} tokens" +
+            (state.Length == 0 ? "" : "  ·  " + state);
+        ContextDetail.Update("上下文", Percent.Text, detail, share, marker);
+        ContextDetail.ToolTip = $"自动压缩阈值 {LimitLabel()}";
+        UpdatePeriod(WeekDetail, _weekly, "每周已用", now);
+        UpdatePeriod(ShortDetail, _short, "短周期已用", now);
+        RefreshQuota.Content = _quotaPending ? "刷新中" : "刷新额度";
+        RefreshQuota.IsEnabled = !_quotaPending;
+        QuotaState.Text = QuotaFailure == "离线" ? "离线，暂时无法刷新额度" :
+            QuotaFailure != null ? "额度刷新异常，请稍后重试" :
+            stale && (_weekly != null || _short != null) ? "额度数据较早，请刷新" : "";
+        QuotaState.ToolTip = _quotaError;
+        QuotaState.Visibility = ShowIf(QuotaState.Text.Length > 0);
+    }
+
+    private void UpdatePeriod(UsageRow row, Quota? q, string fallback, DateTimeOffset now)
+    {
+        bool expired = q?.ResetsAt <= now;
+        string reset = q?.ResetsAt is not { } end ? q == null ? "" : "暂无重置时间" :
+            expired ? "已到重置时间" : $"{end.LocalDateTime:MM-dd HH:mm} 重置  ·  还有 {CardModel.Countdown(end, now)}";
+        row.Update(q == null ? fallback : Interval(q) + "已用", QuotaText(q, now), reset,
+            q == null || expired ? null : q.UsedPercent / 100);
+    }
+
+    private void Start(string page, string heading, int width = 310)
+    {
+        PreparePage(page, width);
         var header = new DockPanel { Margin = new Thickness(8, 0, 0, 6) };
         var close = new Button { Content = "×", FontSize = 17, Foreground = Ink("Dim"),
             Padding = new Thickness(8, 0, 8, 2), ToolTip = "关闭 · Esc" };
-        close.Click += (_, _) => Flyout.IsOpen = false;
+        close.Click += CloseSheet;
         DockPanel.SetDock(close, Dock.Right);
         header.Children.Add(close);
         header.Children.Add(Label(heading, "Text", 15, true));
@@ -59,7 +121,13 @@ public partial class MainWindow
     }
     private void Present()
     {
+        if (_preview && !IsVisible) return;
         Flyout.IsOpen = true;
+        if (_page == "overview")
+        {
+            RefreshQuota.Focus();
+            return;
+        }
         if (Body.Children.OfType<Button>().FirstOrDefault(x => x.IsEnabled) is { } focus) focus.Focus();
     }
     private void Note(string text, string color = "Dim")
@@ -85,10 +153,10 @@ public partial class MainWindow
     private void OpenOptions(object sender, RoutedEventArgs e)
     {
         e.Handled = true;
-        Start("options", More, "Codex Cockpit", 292);
-        Row("切换会话", () => OpenSessions(this, new()), _mode + "   ›");
+        Start("options", "设置", 306);
+        Row("切换会话", () => OpenSessions(this, new()), "›");
         Row("自动压缩阈值", () => OpenThreshold(this, new()), LimitLabel() + "   ›");
-        Row("账户用量", () => OpenLimits(this, new()), "›");
+        Row("额度来源与周期", () => OpenLimits(this, new()), "›");
         Line();
         if (_dragContext != null) Row("一键对齐输入框", Follow, "恢复跟随");
         Row(_folded ? "展开状态条" : "收起为小标签", ToggleFold);
@@ -102,7 +170,7 @@ public partial class MainWindow
         }, null, _prefs.AlwaysOnTop);
         Row("外观", () =>
         {
-            Start("theme", More, "外观", 214);
+            Start("theme", "外观", 214);
             foreach (var theme in new[] { "跟随 Codex", "浅色", "深色" })
                 Row(theme, () =>
                 {
@@ -122,10 +190,9 @@ public partial class MainWindow
 
     private void OpenSessions(object sender, RoutedEventArgs e)
     {
-        Start("sessions", Context, "会话上下文", 364);
+        Start("sessions", "会话上下文", 364);
         if (_session != null)
         {
-            Note($"{_mode} · {CurrentName}", "Text");
             var window = _reading?.Window;
             var used = _reading?.Used;
             string count = used.HasValue && window.HasValue ?
@@ -133,9 +200,9 @@ public partial class MainWindow
             Note(count);
             Note($"{_reading?.Model ?? _session.Model}  ·  {_session.Id[^Math.Min(8, _session.Id.Length)..]}  ·  " +
                  (_reading?.At is DateTimeOffset at ? at.LocalDateTime.ToString("MM-dd HH:mm:ss") : "暂无记录"));
-            if (_mode == "最近活动") Note("暂时无法唯一匹配窗口标题。可从下方固定会话。", "Amber");
+            if (_mode == "最近活动") Note("暂时无法唯一匹配窗口标题。可从下方固定会话。");
         }
-        else if (_pin != null) Note("固定的会话不可用。可恢复自动跟随或重新选择。", "Amber");
+        else if (_pin != null) Note("固定的会话不可用。可恢复自动跟随或重新选择。");
         else Note("尚未发现本地会话。请在 Codex 发送一条消息后再查看。");
         Line();
         Row("自动跟随", () => SelectSession(null), "窗口标题优先", _pin == null, !Acting);
@@ -167,7 +234,7 @@ public partial class MainWindow
 
     private void OpenLimits(object sender, RoutedEventArgs e)
     {
-        Start("quota", Limits, "账户用量", 295);
+        Start("quota", "额度来源与周期", 310);
         var now = DateTimeOffset.UtcNow;
         foreach (var q in new[] { _weekly, _short }.OfType<Quota>())
         {
@@ -177,23 +244,18 @@ public partial class MainWindow
                 Note($"重置时间   {reset.LocalDateTime:yyyy-MM-dd HH:mm}\n周期已过 {CardModel.Rounded(100 * CardModel.ElapsedShare(q, now))}%");
         }
         if (_weekly == null) Note("Codex 暂未返回每周额度。");
-        if (_weekly != null || _short != null) Note("外环表示已用额度，内环表示周期已过时间。");
         Line();
         Note(QuotaSource());
-        if (_quotaError != null) Note(_quotaError, "Amber");
-        Row(_quotaPending ? "正在刷新…" : "刷新账户用量", () =>
-        {
-            Flyout.IsOpen = false;
-            _ = ReadQuota(true);
-        }, "↻", enabled: !_quotaPending);
+        if (_quotaError != null) Note($"{QuotaFailure} · {_quotaError}");
+        Row(_quotaPending ? "正在刷新…" : "刷新账户用量", () => RefreshLimits(this, new()), enabled: !_quotaPending);
         Present();
     }
 
     private void OpenThreshold(object sender, RoutedEventArgs e)
     {
-        Start("threshold", Threshold, "自动压缩阈值", 293);
+        Start("threshold", "自动压缩阈值", 293);
         Note($"模型窗口 {CardModel.Number(_reading?.Window)}  ·  当前设置 {LimitLabel()}");
-        if (_configError != null) Note(_configError, "Amber");
+        if (_configError != null) Note(_configError);
         if (_configKnown)
         {
             Row("自动", () => ConfirmThreshold(null), "使用模型默认值", _limit == null, !Acting && _limit != null);
@@ -203,7 +265,7 @@ public partial class MainWindow
                     $"窗口的 {CardModel.Percent(n, _reading?.Window)}%", _limit == n, !Acting && n != _limit);
             if (choices.Count == 0) Note("等待会话上报模型窗口后显示可选阈值。");
             Line();
-            Note("此设置会影响其他会话。进度条按模型窗口计算，竖线表示自定义阈值。");
+            Note("此设置会影响其他会话。进度条按模型窗口计算，详情中的竖线表示自定义阈值。");
         }
         if (!_configPending) Row("重新读取设置", () =>
         {
@@ -216,7 +278,7 @@ public partial class MainWindow
 
     private void ConfirmThreshold(long? value)
     {
-        Start("confirm", Threshold, "更改 Codex 用户配置", 330);
+        Start("confirm", "更改 Codex 用户配置", 330);
         Note($"自动压缩阈值   {LimitLabel()}  →  {(value == null ? "自动" : CardModel.Number(value))}", "Text");
         Note(value == null ? "将从用户 config.toml 移除自定义阈值，恢复模型默认值。" :
             $"将向用户 config.toml 写入 {value:N0} tokens。其他模型也会使用此设置。");
