@@ -138,7 +138,6 @@ public partial class MainWindow
 
     private void Conceal()
     {
-        Disarm();
         Flyout.IsOpen = Toast.IsOpen = false;
         Hide();
         _animation.Stop();

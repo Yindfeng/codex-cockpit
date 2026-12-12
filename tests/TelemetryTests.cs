@@ -77,6 +77,7 @@ public static class TelemetryTests
                 Row("event_msg", new { type = "item_completed", item = new { type = "ContextCompaction" } }) +
                 Row("event_msg", new { type = "task_complete" }));
             r = reader.Read(session);
+            Check(r.CompactionCompleted == DateTimeOffset.Parse("2026-01-02T03:04:05Z"), "desktop compaction receipt");
             Check(r is { Used: 3800, Busy: false, Compacting: false, Short: null, Weekly.Minutes: 10080 },
                 "updated usage and primary weekly window");
             Check(new Telemetry(temp.FullName).Read(session) == r, "cold reverse scan and incremental scan agree");

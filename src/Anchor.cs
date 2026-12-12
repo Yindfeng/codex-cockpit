@@ -12,6 +12,8 @@ namespace CodexCockpit;
 public sealed record DockTarget(IntPtr Handle, Rect Window, Rect? Composer, string? ThreadTitle)
 {
     internal AutomationElement? ComposerControls { get; init; }
+    internal AutomationElement? Editor { get; init; }
+    internal AutomationElement? ChatTitle { get; init; }
 }
 
 public enum HostState { Closed, Minimized, Visible }
@@ -166,7 +168,7 @@ public static class Anchor
         return host with
         {
             ThreadTitle = string.IsNullOrWhiteSpace(title) ? null : title,
-            Composer = box, ComposerControls = nodes.Parent
+            Composer = box, ComposerControls = nodes.Parent, Editor = nodes.Edit, ChatTitle = nodes.Title
         };
     }
 

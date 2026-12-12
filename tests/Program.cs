@@ -21,6 +21,7 @@ internal static class Program
         TelemetryTests.Run();
         Console.WriteLine("OK  Local session fixtures");
         RpcTests.Run();
+        DesktopCompactTests.Run();
         Console.WriteLine("OK  Codex RPC fixtures");
         Check(CardModel.Number(null) == "—" && CardModel.Number(999) == "999" &&
             CardModel.Number(135200) == "135.2k" && CardModel.Number(999950) == "1M", "number display");
@@ -46,6 +47,12 @@ internal static class Program
         // Pumping the dispatcher in tests must not launch or contact the real tray app.
         var app = new App { ResourcesOnly = true };
         app.InitializeComponent();
+        if (args.Contains("--menu-test"))
+        {
+            app.ShutdownMode = ShutdownMode.OnExplicitShutdown;
+            DesktopMenuTests.Run();
+            if (args.Length == 1) return;
+        }
         MainWindow window = null!;
         int renderIndex = Array.IndexOf(args, "--render");
         string? outDir = renderIndex >= 0 && renderIndex + 1 < args.Length ? Path.GetFullPath(args[renderIndex + 1]) : null;
@@ -165,10 +172,11 @@ internal static class Program
         Render("markerEnd", 350, sample with { Used = 500000 }, false, 499999);
         Render("overLimit", 145, sample with { Used = 600000 }, true, 499999);
         Render("empty", 492, sample with { Used = 0 }, true, 1);
-        Render("beforeConfirm", 746, sample, true);
+        Render("singleClick", 746, sample, true);
         window.Compact.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-        Check(window.Compact.ToolTip?.ToString()?.Contains("再次点击确认") == true, "armed preview");
-        ProgressSpacingTests.Check(window, "armed");
+        Check(window.Compact.ToolTip?.ToString()?.Contains("单击压缩") == true && !window.Flyout.IsOpen &&
+            !window.Toast.IsOpen, "low usage does not arm a second click");
+        ProgressSpacingTests.Check(window, "one click");
         foreach (double scale in new[] { 1.0, 1.25, 1.5, 1.75, 2, 2.5, 3 })
         foreach (var width in new[] { 145, 175, 222, 255, 298, 350, 492, 608, 690, 710, 746 })
         {

@@ -91,6 +91,17 @@ public static class RpcTests
         Fails(rpc.CompactAsync(Id, default), "/compact");
         Check(sent.ToString().Split('\n').Count(s => s.Contains("thread/resume")) == 1 &&
               !sent.ToString().Contains("thread/compact/start"), "respect writer lock");
+        foreach (bool locked in new[] { false, true })
+        {
+            var reason = locked ? $"thread {Id} already has an active writer" : "unrelated error";
+            rpc = Fixture(out sent, read, new { id = 3, error = new { code = -32600, message = reason } });
+            try { rpc.CompactAsync(Id, default).GetAwaiter().GetResult(); throw new Exception("expected refusal"); }
+            catch (InvalidOperationException ex)
+            {
+                Check((ex is ActiveWriterException) == locked, "desktop fallback only on explicit writer rejection");
+                Check(!sent.ToString().Contains("thread/compact/start"), "no duplicate request after resume refusal");
+            }
+        }
         rpc = Fixture(out _, read, resume, ack);
         Fails(rpc.CompactAsync(Id, default)); // acknowledgement only
         rpc = Fixture(out _, read, resume, ack, End("completed"));

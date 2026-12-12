@@ -10,6 +10,11 @@ using Microsoft.Win32;
 
 namespace CodexCockpit;
 
+internal sealed class ActiveWriterException : InvalidOperationException
+{
+    internal ActiveWriterException() : base("会话已由其他客户端打开。请在对应窗口选择 /compact 或 /压缩。") { }
+}
+
 /// <summary>Short-lived, serialized JSON-RPC conversations with the official Codex CLI.</summary>
 public sealed class CodexRpc
 {
@@ -257,7 +262,7 @@ public sealed class CodexRpc
         {
             await Call("initialize", new
             {
-                clientInfo = new { name = "codex_cockpit", title = "Codex Cockpit", version = "1.3.0" },
+                clientInfo = new { name = "codex_cockpit", title = "Codex Cockpit", version = "1.4.0" },
                 capabilities = new { experimentalApi = false }
             });
             await Send(new { method = "initialized", @params = new { } });
@@ -281,10 +286,14 @@ public sealed class CodexRpc
                 var msg = await Receive();
                 if (Number(msg, "id") != id) { observe?.Invoke(msg); continue; }
                 if (Field(msg, "result") is { ValueKind: JsonValueKind.Object } result) return result;
+                var error = Field(msg, "error");
+                if (method == "thread/resume" && Number(error, "code") == -32600 &&
+                    Text(error, "message")?.Contains("already has an active writer", StringComparison.OrdinalIgnoreCase) == true)
+                    throw new ActiveWriterException();
                 // Never display raw server errors. They can contain paths or config values.
                 throw new InvalidOperationException(method switch
                 {
-                    "thread/resume" => "会话可能正由桌面版占用。请在原会话中输入 /compact，或关闭该会话后重试。",
+                    "thread/resume" => "Codex 无法载入会话，未提交压缩。请检查会话状态或在原会话中使用 /compact。",
                     "thread/compact/start" => "Codex 未接受压缩请求，请在原会话中使用 /compact。",
                     "config/value/write" => "Codex 拒绝修改，配置可能已更新。请刷新后重试。",
                     "account/rateLimits/read" => "Codex 未返回额度，请检查登录状态与网络。",

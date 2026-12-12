@@ -28,8 +28,8 @@ public partial class MainWindow : Window
     private Reading? _reading;
     private string? _pin;
     private string _mode = "";
-    private string? _armed;
-    private long _until;
+    private readonly string _codexHome = Environment.GetEnvironmentVariable("CODEX_HOME") is { Length: > 0 } home ?
+        home : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".codex");
     private string? _compacting;
     private long? _limit;
     private bool _configKnown, _configPending, _refreshing, _reread, _quotaPending;
@@ -53,8 +53,7 @@ public partial class MainWindow : Window
         _preview = preview;
         _prefs = preview ? new Preferences() : Preferences.Load();
         _pin = pin;
-        _telemetry = new Telemetry(Environment.GetEnvironmentVariable("CODEX_HOME") is { Length: > 0 } root ?
-            root : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".codex"));
+        _telemetry = new Telemetry(_codexHome);
         ApplyTheme(true);
         InitializeComponent();
         InitialPosition();
@@ -142,7 +141,6 @@ public partial class MainWindow : Window
                 return (list, current, mode, sample);
             });
             if (_closed.IsCancellationRequested || !Monitoring || pin != _pin || title != _target?.ThreadTitle) return;
-            if (_session?.Id != result.current?.Id) Disarm();
             (_sessions, _session, _mode, _reading) = result;
             var now = DateTimeOffset.UtcNow;
             if (_reading is { At: { } at } r && (r.Weekly != null || r.Short != null) &&
@@ -317,7 +315,6 @@ public partial class MainWindow : Window
     {
         if (e.Key != Key.Escape) return;
         Flyout.IsOpen = Toast.IsOpen = false;
-        Disarm();
         DrawKnob();
         e.Handled = true;
     }

@@ -53,7 +53,7 @@
 | --- | --- |
 | 左侧百分比 | 显示最近一次会话上下文用量。点击查看模型、剩余 tokens，或固定一个会话。 |
 | 模型窗口下拉框 | 查看和更改自动压缩阈值。窗口足够大时提供 400k、500k 和 600k，较小时按窗口的约 50%、70% 和 85% 计算。选「自动」可恢复默认值。 |
-| 进度条和圆形按钮 | 竖线标记自定义阈值。占用低于 60% 时在 3 秒内再次点击确认，达到 60% 后单击即可压缩。正在运行的会话会禁用按钮。 |
+| 进度条和圆形按钮 | 竖线标记自定义阈值。单击即可压缩匹配或固定的空闲会话，可能消耗额度。若仅能按最近活动推断，会先请你确认目标。正在运行或压缩时按钮不可用。 |
 | 中间状态 | 优先匹配当前窗口中唯一同名的本地会话。匹配不到时显示「最近活动」，压缩前另行核对会话。固定会话持续到关闭 Codex 或退出程序。 |
 | 右侧双环 | 外环是额度用量，内环是周期已过时间。优先显示周额度，没有周额度时使用短周期。点击可刷新。 |
 | 更多菜单 | 可收起、锁定位置、切换主题、设置始终置顶或隐藏到托盘。 |
@@ -65,7 +65,9 @@
 - 从 `CODEX_HOME` 或 `%USERPROFILE%\.codex` 读取会话索引和本地 `sessions` 下的 JSONL。会话列表最多显示 80 个近期主会话，排除归档、子代理和压缩存档。每两秒检查变化，不可用时显示「—」。
 - 上下文估算取 `last_token_usage.total_tokens / model_context_window`。这是最近一次请求的快照，和客户端实时估计可能略有差异。模型窗口始终是分母。
 - 优先使用本地额度事件，必要时通过 [Codex App Server](https://developers.openai.com/codex/app-server/) 查询账户额度。旧数据会变灰。应用不读取登录令牌，不把会话发往第三方，不另设统计服务。
-- 压缩通过 `thread/compact/start` 提交，会用到模型并可能消耗额度。仅在收到成功事件后提示完成。桌面版独占会话时，可点「复制 /compact」并在原会话中发送。程序不会强制解锁或替你发送消息。
+- 压缩会用摘要替代部分上下文，可能消耗额度。优先通过 [Codex App Server](https://learn.chatgpt.com/docs/app-server) 的 `thread/compact/start` 提交并等待完成事件。超时或已经提交的请求不会重复发送。
+- 如果载入会话时 Codex 明确报告已有写入方，程序会核对当前窗口和唯一会话标题，再通过 Windows 辅助功能尝试在空输入框中筛选并调用「压缩」或 `/compact` 菜单项。此时输入框可能短暂显示筛选文字。程序不会模拟回车或点击发送，不会强行解锁会话。检测到草稿、附件或切换窗口时会停止。只有在对应会话出现新的压缩完成事件后才会报成功。
+- 如果桌面版本未暴露命令菜单、没有该命令或要求额外确认，请在原会话中查看提示。切换焦点或菜单响应异常时可能留下未发送的筛选文字。
 - 阈值需确认后才会调用 Codex 的配置接口更改用户级 [model_auto_compact_token_limit](https://developers.openai.com/codex/config-reference/)，可能影响其他模型。已加载的会话可能要重新打开。项目覆盖、计数范围和模型策略会影响实际压缩时机。没有提供强制关闭压缩的选项。
 - 本地显示偏好保存在 `%LOCALAPPDATA%\CodexCockpit\preferences.json`。退出程序即可停止读取。删除程序不会自动撤销你主动保存的 Codex 阈值。
 
@@ -86,11 +88,11 @@ codex plugin add context-card@codex-cockpit-local
 
 ```powershell
 .\build.ps1
-.\artifacts\bin\Cockpit.Tests\release\Cockpit.Tests.exe --tray-test --picker-test
+.\artifacts\bin\Cockpit.Tests\release\Cockpit.Tests.exe --tray-test --picker-test --menu-test
 .\plugins\context-card\CodexCockpit.exe
 ```
 
-构建脚本执行合成会话、RPC 协议、界面渲染及托盘图标测试，并发布依赖桌面运行时的单文件程序。`--tray-test` 额外验证 Windows 原生窗口标志、连续缩放、自动显示、手动隐藏、恢复及退出。`--picker-test` 在屏幕外用模拟控件检查 Windows 辅助功能是否报告模型菜单的开合。测试使用模拟数据，不改写真实 Codex 配置或会话。
+构建脚本执行合成会话、RPC 协议、界面渲染及托盘图标测试，并发布依赖桌面运行时的单文件程序。`--tray-test` 额外验证 Windows 原生窗口标志、连续缩放、自动显示、手动隐藏、恢复及退出。`--picker-test` 在屏幕外用模拟控件检查 Windows 辅助功能是否报告模型菜单的开合。`--menu-test` 使用离屏窗口检查原生压缩菜单的匹配与调用。测试使用模拟数据，不改写真实 Codex 配置或会话。
 
 附加参数 `--validate-launch` 会让测试程序调用 Windows [只验证任务定义](https://learn.microsoft.com/en-us/windows/win32/taskschd/taskfolder-registertaskdefinition)，并检查本机能否匹配 Codex 激活记录。测试不会安装任务。
 

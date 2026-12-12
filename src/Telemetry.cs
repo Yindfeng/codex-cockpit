@@ -9,7 +9,10 @@ namespace CodexCockpit;
 public sealed record SessionInfo(string Id, string Title, string Model, string Path, DateTime UpdatedUtc);
 public sealed record Quota(double UsedPercent, DateTimeOffset? ResetsAt, int Minutes);
 public sealed record Reading(long? Used, long? Window, Quota? Weekly, Quota? Short,
-    DateTimeOffset? At, bool Busy, bool Compacting, string? Model);
+    DateTimeOffset? At, bool Busy, bool Compacting, string? Model)
+{
+    internal DateTimeOffset? CompactionCompleted { get; init; }
+}
 
 /// <summary>Single-reader, read-only view of local Codex rollout files.</summary>
 public sealed class Telemetry
@@ -239,7 +242,7 @@ public sealed class Telemetry
     private sealed class Search
     {
         private long? _used, _window;
-        private DateTimeOffset? _at;
+        private DateTimeOffset? _at, _completion;
         private string? _model;
         private Quota? _weekly, _short;
         private bool? _busy, _compacting;
@@ -250,7 +253,8 @@ public sealed class Telemetry
             new(_used ?? (_compacted ? null : prev?.Used), _window ?? prev?.Window,
                 _limits ? _weekly : prev?.Weekly, _limits ? _short : prev?.Short,
                 _used.HasValue || _compacted ? _at : prev?.At,
-                _busy ?? prev?.Busy ?? clipped, _compacting ?? prev?.Compacting ?? false, _model ?? prev?.Model ?? model);
+                _busy ?? prev?.Busy ?? clipped, _compacting ?? prev?.Compacting ?? false, _model ?? prev?.Model ?? model)
+            { CompactionCompleted = _completion ?? prev?.CompactionCompleted };
 
         public void Accept(ReadOnlySpan<byte> line)
         {
@@ -304,10 +308,17 @@ public sealed class Telemetry
                     break;
                 case "item_started" or "item_completed":
                     if (Text(Get(p, "item"), "type") is "ContextCompaction" or "contextCompaction" or "context_compaction")
+                    {
                         _compacting ??= kind == "item_started";
+                        if (kind == "item_completed" && DateTimeOffset.TryParse(Text(r, "timestamp"), out var end))
+                            _completion ??= end;
+                    }
                     break;
                 case "compaction_started" or "context_compaction_started": _compacting ??= true; break;
-                case "compaction_completed" or "context_compacted": _compacting ??= false; break;
+                case "compaction_completed" or "context_compacted":
+                    _compacting ??= false;
+                    if (DateTimeOffset.TryParse(Text(r, "timestamp"), out var completed)) _completion ??= completed;
+                    break;
                 case "thread_settings_applied": _model ??= Text(Get(p, "thread_settings"), "model"); break;
                 case "token_count":
                     var info = Get(p, "info");

@@ -162,7 +162,6 @@ public partial class MainWindow
         if (Acting) return;
         Flyout.IsOpen = false;
         _pin = id;
-        Disarm();
         _ = Refresh();
     }
 

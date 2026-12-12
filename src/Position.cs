@@ -52,7 +52,7 @@ public partial class MainWindow
         var input = _target?.Composer;
         return System.Text.Json.JsonSerializer.Serialize(new
         {
-            version = "1.3.0", host = _host.ToString(), tray = TrayVisible, bar = IsVisible && Opacity > 0,
+            version = "1.4.0", host = _host.ToString(), tray = TrayVisible, bar = IsVisible && Opacity > 0,
             taskbar = ShowInTaskbar, theme = _dark ? "dark" : "light", mode = _prefs.Theme,
             follows = _dragContext == null, locked = _prefs.PositionLocked, folded = _folded,
             withCodex = CodexLaunch.Enabled, telemetry = _reading?.Used.HasValue == true,
@@ -74,7 +74,7 @@ public partial class MainWindow
 
     internal void Reveal(string? thread)
     {
-        if (thread != null && !Acting) { _pin = thread; Disarm(); }
+        if (thread != null && !Acting) _pin = thread;
         _hideTray = _hideBar = false;
         _showUntil = Environment.TickCount64 + 3500;
         if (_preview) { Observe(_host, true); return; }
@@ -198,7 +198,7 @@ public partial class MainWindow
                 _measuredScale = scale;
                 _lastMeasured = Environment.TickCount64;
             }
-            if (changed && _pin == null) { Disarm(); _ = Refresh(); }
+            if (changed && _pin == null) _ = Refresh();
             CheckDragContext(host, scale);
             if (IsVisible && !Flyout.IsOpen) Align(host, scale);
         }
@@ -278,7 +278,6 @@ public partial class MainWindow
     internal void ToggleFold()
     {
         Flyout.IsOpen = Toast.IsOpen = false;
-        Disarm();
         if (!_folded) _expandedWidth = Width;
         _folded = !_folded;
         Height = _folded ? CardBounds.TabHeight : CardBounds.FullHeight;

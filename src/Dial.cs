@@ -7,7 +7,7 @@ namespace CodexCockpit;
 // A native, resolution independent rendering of the two rings and the compact affordance.
 public sealed class Dial : FrameworkElement
 {
-    public enum Face { Weekly, Idle, Armed, Working }
+    public enum Face { Weekly, Idle, Working }
     private Face _face;
     private double _share;
     private double _time;
@@ -21,7 +21,6 @@ public sealed class Dial : FrameworkElement
     }
     private static readonly Point Center = new(11, 11);
     private static readonly Geometry Arrows = Geometry.Parse("M6 12.3h3.7V16 M16 9.7h-3.7V6 M12.3 9.7L16 6 M6 16l3.7-3.7");
-    private static readonly Geometry Check = Geometry.Parse("M7.3 11.2l2.5 2.5 5-5.4");
     private static readonly Geometry Half = Geometry.Parse("M11 5.8A5.2 5.2 0 0 1 11 16.2Z");
     private static Pen Pen(Brush brush, double thickness) => new(brush, thickness)
     {
@@ -54,12 +53,6 @@ public sealed class Dial : FrameworkElement
                 Arc(dc, 9.1, Pen(_ink, 2.6), _share);
                 Arc(dc, 4.3, Pen(track, 2.2), 1);
                 Arc(dc, 4.3, Pen(dim, 2.2), _time);
-                break;
-            case Face.Armed:
-                dc.DrawEllipse(_ink, null, Center, 11, 11);
-                Arc(dc, 9, Pen(new SolidColorBrush(Color.FromArgb(86, 255, 255, 255)), 1.6), 1);
-                Arc(dc, 9, Pen(Brushes.White, 1.6), _time);
-                dc.DrawGeometry(null, Pen(Brushes.White, 1.9), Check);
                 break;
             case Face.Working:
                 dc.DrawEllipse(track, null, Center, 11, 11);
