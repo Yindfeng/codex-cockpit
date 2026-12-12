@@ -102,4 +102,4 @@ codex plugin add context-card@codex-cockpit-local
 
 ## 许可证
 
-本项目采用 [MIT 许可证](LICENSE)。
+本项目采用 [MIT 许可证](LICENSE)。第三方内容的版权和许可见[第三方声明](THIRD_PARTY_NOTICES.txt)。

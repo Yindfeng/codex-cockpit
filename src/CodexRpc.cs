@@ -262,7 +262,7 @@ public sealed class CodexRpc
         {
             await Call("initialize", new
             {
-                clientInfo = new { name = "codex_cockpit", title = "Codex Cockpit", version = "1.4.0" },
+                clientInfo = new { name = "codex_cockpit", title = "Codex Cockpit", version = "1.4.1" },
                 capabilities = new { experimentalApi = false }
             });
             await Send(new { method = "initialized", @params = new { } });
