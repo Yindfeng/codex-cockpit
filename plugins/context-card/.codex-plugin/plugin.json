@@ -1,6 +1,6 @@
 {
   "name": "context-card",
-  "version": "1.5.0",
+  "version": "1.6.0",
   "description": "在 Windows 上跟随 Codex 输入框，显示上下文用量和账户额度，可填入 /compact 命令。",
   "license": "MIT",
   "hooks": "./hooks/hooks.json",
@@ -13,6 +13,6 @@
     "defaultPrompt": [
       "打开 Codex Cockpit，固定显示本次会话的上下文用量。"
     ],
-    "brandColor": "#7B5CFB"
+    "brandColor": "#D97757"
   }
 }

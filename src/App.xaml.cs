@@ -9,6 +9,7 @@ namespace CodexCockpit;
 
 public partial class App : Application
 {
+    internal static readonly string ProductVersion = typeof(App).Assembly.GetName().Version!.ToString(3);
     private const string Instance = "CodexCockpit.v1";
     private Mutex? _mutex;
     private readonly CancellationTokenSource _exit = new();

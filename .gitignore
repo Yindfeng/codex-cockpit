@@ -4,3 +4,7 @@
 *.user
 .vs/
 plugins/context-card/CodexCockpit.exe
+plugins/context-card/CodexCockpit.dll
+plugins/context-card/CodexCockpit.deps.json
+plugins/context-card/CodexCockpit.runtimeconfig.json
+plugins/context-card/CodexCockpit.pdb

@@ -7,9 +7,9 @@
     <!-- WPF owns the application and its per-monitor manifest. WinForms only supplies NotifyIcon. -->
     <NoWarn>$(NoWarn);WFO0003</NoWarn>
     <Nullable>enable</Nullable>
-    <ApplicationManifest>app.manifest</ApplicationManifest>
-    <ApplicationIcon>cockpit.ico</ApplicationIcon>
-    <Version>1.5.0</Version>
+    <ApplicationManifest>Assets/app.manifest</ApplicationManifest>
+    <ApplicationIcon>Assets/cockpit.ico</ApplicationIcon>
+    <Version>1.6.0</Version>
     <Product>Codex Cockpit</Product>
     <Description>Codex 会话上下文与额度状态条</Description>
     <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
