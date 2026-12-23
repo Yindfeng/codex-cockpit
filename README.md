@@ -1,4 +1,4 @@
-https://github.com/user-attachments/assets/4271f51c-bd87-459e-8d9a-d6e456c826fe
+**简体中文** · [English](README.en.md)
 
 # Codex Cockpit
 
@@ -6,9 +6,15 @@ Codex Cockpit 是我自己为 Windows 版 Codex 做的一款状态条。写代�
 
 状态条贴在输入框上方，跟随 Codex 切换浅色和深色外观。点一下就能查看两档额度和重置时间，也可以隐藏到系统托盘，不占底部任务栏。
 
-![浅色状态条](docs/light.png)
+**[下载 Windows x64 版](https://github.com/Yindfeng/codex-cockpit/releases/latest)** · [操作演示](#操作演示) · [开始使用](#开始使用) · [反馈问题](https://github.com/Yindfeng/codex-cockpit/issues)
 
 ![深色状态条](docs/dark.png)
+
+图中两个数字都是**已用比例**。左边的 27% 属于当前会话，右边的 20% 是整个账户本周已用的额度。
+
+## 操作演示
+
+https://github.com/user-attachments/assets/4271f51c-bd87-459e-8d9a-d6e456c826fe
 
 ## 开始使用
 
@@ -27,6 +33,8 @@ Codex Cockpit 是我自己为 Windows 版 Codex 做的一款状态条。写代�
 - 移动或删除程序前，请先关闭开关并退出。如果曾用 v1.1.0 开启过「登录后自动运行」，请在旧版中先取消，或在 `shell:startup` 里删除旧的 `Codex Cockpit.lnk`。新版不接管旧快捷方式。
 
 ## 收起、归位和锁定
+
+![浅色状态条](docs/light.png)
 
 - 在状态条上右键打开 **设置**，选择 **收起为小标签** 或 **隐藏到托盘**。小标签保留上下文和已用额度，右键可展开。
 - 解锁后拖动中间分隔线可临时移动状态条。双击分隔线或在设置中选择 **一键对齐输入框** 即可归位。
