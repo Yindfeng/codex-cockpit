@@ -6,10 +6,10 @@ namespace CodexCockpit;
 /// <summary>Window and editor rectangles are physical pixels. Only the content breakpoints use DIPs.</summary>
 internal readonly record struct CardBounds(int X, int Y, int Width, int Height)
 {
-    internal const int FullWidth = 760, TabWidth = 268;
+    internal const int FullWidth = 760, TabWidth = 70, TabHeight = 26, FoldBelow = 350;
     internal const int TwoRowsBelow = 266, VerticalBelow = 152;
     internal static int HeightFor(double width, bool folded) =>
-        width < VerticalBelow ? 140 : width < TwoRowsBelow ? 60 : folded || width < 900 ? 32 : 40;
+        folded ? TabHeight : width < VerticalBelow ? 140 : width < TwoRowsBelow ? 60 : width < 900 ? 32 : 40;
 
     internal static CardBounds Fit(Rect frame, Rect? editor, double scale, bool folded = false)
     {

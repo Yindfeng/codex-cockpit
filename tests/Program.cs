@@ -134,11 +134,25 @@ internal static class Program
         Check(dock.X == 622 && dock.Width == 578 && dock.Y + dock.Height == 1145, "split chat, 175% display");
         Render("tab", CardBounds.FullWidth, sample, true, folded: true);
         Check(!window.CanDrag && window.Width == CardBounds.TabWidth && window.Percent.Text == "27%" &&
-            window.QuotaValue.Text == "20%" && window.QuotaLabel.Text == "每周已用", "compact tab retains both labels");
+            window.TabValue.Text == "27%" && window.Height == 26 && window.Width == 70, "video-sized context tab");
         window.ToggleFold();
         Check(window.CanDrag && window.Width == CardBounds.FullWidth && window.Height == 32, "restore regular strip");
         var fullReading = sample with { Used = 258400, Window = 258400, Weekly = sample.Weekly! with { UsedPercent = 100 } };
         Render("tabFull", 350, fullReading, false, folded: true);
+        window.AdaptToWidth(330);
+        window.AdaptToWidth(736);
+        Check(window.ExpandTab.Visibility == Visibility.Visible, "resizing preserves manual fold");
+        window.ToggleFold();
+        window.AdaptToWidth(330);
+        Check(window.ExpandTab.Visibility == Visibility.Visible, "auto fold at split width");
+        window.AdaptToWidth(352);
+        Check(window.ExpandTab.Visibility == Visibility.Visible, "no resize flicker");
+        window.AdaptToWidth(736);
+        Check(window.ExpandTab.Visibility == Visibility.Collapsed, "auto restore on widen");
+        window.AdaptToWidth(330);
+        window.ToggleFold();
+        window.AdaptToWidth(330);
+        Check(window.ExpandTab.Visibility == Visibility.Collapsed, "explicit expansion wins in narrow pane");
         foreach (int width in new[] { 90, 119, 145, 146, 160, 195, 255, 305, 330, 349, 350, 492, 608, 690, 710, 746 })
             Render($"dragged{width}", width, fullReading, true, floating: true);
         Console.WriteLine("OK  Tray menu and percentage icons");
@@ -255,15 +269,33 @@ internal static class Program
             tray.Detach(chat, 1.75);
             tray.ToggleFold();
             tray.Dispatcher.Invoke(() => tray.UpdateLayout(), System.Windows.Threading.DispatcherPriority.ApplicationIdle);
-            Check(tray.TrayVisible && tray.Width == CardBounds.TabWidth && tray.Percent.Text == "27%" &&
-                tray.QuotaValue.Text == "20%" && !tray.Rail.IsVisible && !tray.ShowInTaskbar, "live compact tab");
+            double dpi = VisualTreeHelper.GetDpi(tray).DpiScaleX;
+            Check(tray.TrayVisible && Math.Abs(tray.ActualWidth * dpi - CardBounds.TabWidth * dpi) <= 1 &&
+                Math.Abs(tray.ActualHeight * dpi - CardBounds.TabHeight * dpi) <= 1 && tray.TabValue.Text == "27%" &&
+                tray.ExpandTab.IsVisible && !tray.Limits.IsVisible && !tray.Context.IsVisible && !tray.ShowInTaskbar, "live compact tab");
             tray.SetPickerOpen(true);
             Check(!tray.IsVisible, "model picker also hides the tab");
             tray.SetPickerOpen(false);
-            Check(tray.Context.IsVisible && !tray.Rail.IsVisible, "return to the tab after selecting a model");
+            Check(tray.ExpandTab.IsVisible && !tray.Rail.IsVisible, "return to the tab after selecting a model");
+            tray.SetQuestionOpen(true);
+            tray.Reveal(null);
+            Check(!tray.IsVisible && tray.TrayVisible, "question hides the tab despite force reveal");
+            tray.SetQuestionOpen(false);
+            Check(tray.ExpandTab.IsVisible, "restore the previous tab");
+            tray.ExpandTab.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Check(tray.Context.IsVisible, "click the tab to expand");
+            tray.Fold.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             tray.ToggleBar();
             Check(tray.Context.IsVisible && tray.Rail.IsVisible && tray.Width == 1080, "tray click expands the tab");
             Console.WriteLine("OK  Floating controls, lock, one-click alignment, tab and tray restore");
+            tray.Context.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            tray.SetQuestionOpen(true);
+            Check(!tray.IsVisible && !tray.Flyout.IsOpen && tray.TrayVisible, "question hides bar and details immediately");
+            tray.SetPickerOpen(true);
+            tray.SetQuestionOpen(false);
+            Check(!tray.IsVisible, "question closing must respect an open picker");
+            tray.SetPickerOpen(false);
+            Check(tray.Context.IsVisible, "question and picker closed");
             tray.Preview(a, sample with { Compacting = true }, true, 499999);
             tray.UpdateLayout();
             ProgressSpacingTests.Check(tray, "working");
@@ -280,7 +312,9 @@ internal static class Program
             Check(!tray.IsVisible && tray.TrayVisible, "hide");
             tray.SetPickerOpen(true);
             tray.SetPickerOpen(false);
-            Check(!tray.IsVisible && tray.TrayVisible, "selection respects manual hide");
+            tray.SetQuestionOpen(true);
+            tray.SetQuestionOpen(false);
+            Check(!tray.IsVisible && tray.TrayVisible, "selection and questions respect manual hide");
             tray.Observe(HostState.Visible, true);
             Check(!tray.IsVisible && tray.TrayVisible, "manual hide remains");
             tray.Observe(HostState.Closed, false);

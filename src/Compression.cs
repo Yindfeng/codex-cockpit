@@ -78,7 +78,7 @@ public partial class MainWindow
         {
             var frame = _frame;
             var title = _target?.ThreadTitle;
-            if (frame == null || _pickerOpen || !Monitoring) { _inputHint = DesktopCompact.Unavailable; return; }
+            if (frame == null || _pickerOpen || _questionOpen || !Monitoring) { _inputHint = DesktopCompact.Unavailable; return; }
 
             // A periodic probe can be using the provider. Retry discovery only, never a write.
             for (int i = 0; i < 5; i++)
@@ -86,7 +86,7 @@ public partial class MainWindow
                 var target = await Task.Run(Anchor.Locate, _closed.Token);
                 if (!Monitoring || _pickerOpen || !IsVisible) return;
                 if (fromStrip ? Flyout.IsOpen || !QuickCompact.IsVisible : !Flyout.IsOpen || _page != "overview") return;
-                if (target == null || target.Handle != frame.Handle) break;
+                if (target == null || target.QuestionOpen || target.Handle != frame.Handle) break;
                 if (target.Editor == null)
                 {
                     await Task.Delay(100, _closed.Token);

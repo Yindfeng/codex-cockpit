@@ -21,10 +21,21 @@ internal static class ProgressSpacingTests
     internal static void Check(MainWindow card, string description)
     {
         var root = card.Band;
+        if (card.ExpandTab.Visibility == Visibility.Visible)
+        {
+            var label = Bounds(card.TabValue, root);
+            Require(card.ContextSide.Visibility == Visibility.Collapsed && card.Limits.Visibility == Visibility.Collapsed &&
+                card.Fold.Visibility == Visibility.Collapsed && card.TabValue.Text == card.Percent.Text &&
+                root.ActualWidth <= CardBounds.TabWidth + 1 && Math.Abs(root.ActualHeight - CardBounds.TabHeight) <= 1 &&
+                label.Left >= 0 && label.Right <= root.ActualWidth && label.Top >= 0 && label.Bottom <= root.ActualHeight,
+                $"single percentage and caret only: {description}");
+            CheckText(card.TabValue, description);
+            return;
+        }
         var a = Bounds(card.Context, root);
         var b = Bounds(card.Limits, root);
         Require(a.Right <= b.Left || a.Bottom <= b.Top, $"overlap {description}");
-        var pieces = new FrameworkElement[] { card.Context, card.Threshold, card.Rail, card.QuickCompact, card.Limits }.Where(x => x.Visibility == Visibility.Visible).ToArray();
+        var pieces = new FrameworkElement[] { card.Context, card.Threshold, card.Rail, card.QuickCompact, card.Limits, card.Fold }.Where(x => x.Visibility == Visibility.Visible).ToArray();
         Rect? previous = null;
         foreach (var item in pieces)
         {
@@ -179,8 +190,16 @@ internal static class ProgressSpacingTests
             Require(card.WeekDetail.Value.Text == "20%" && card.ShortDetail.Value.Text == "46%" &&
                 card.WeekDetail.Detail.Text.Contains("重置") && card.ShortDetail.Detail.Text.Contains("重置") &&
                 card.ContextDetail.Track.Threshold == .8, "two quotas, reset times and custom marker");
-            card.ToggleFold();
+            Click(card.Fold);
             Bar("folded");
+            card.Preview(session, both with { Used = null }, true, null);
+            Bar("folded-missing");
+            card.Preview(session, both with { Used = 500000 }, true, null);
+            Bar("folded-full");
+            Click(card.ExpandTab);
+            card.Width = 268;
+            card.Preview(session, both, true, null);
+            Bar("narrow");
             var x = Bounds(card.Percent, card.Band).Right;
             var y = Bounds(card.QuotaValue, card.Band).Right;
             card.Preview(session, both with { Used = 0, Weekly = sample.Weekly! with { UsedPercent = 0 } }, true, null);
@@ -230,8 +249,7 @@ internal static class ProgressSpacingTests
             Require(!card.ContextDetail.Detail.Text.Contains("窗口会话") &&
                 !card.ContextDetail.ToolTip.ToString()!.Contains("长会话") && !card.Compact.ToolTip.ToString()!.Contains("长会话"),
                 "no title or match source in overview and tooltips");
-            card.ToggleFold();
-            foreach (int w in new[] { 60, 90, 145, 151, 152, 200, 265, 266, 268, 350, 356, 410, 460, 510, 550, 609, 610, 690, 736, 760, 900, 1062, 610, 609, 460, 350, 268 })
+            foreach (int w in new[] { 60, 90, 145, 151, 152, 200, 265, 266, 268, 350, 356, 379, 380, 410, 460, 510, 550, 609, 610, 690, 736, 760, 900, 1062, 610, 609, 460, 350, 268 })
             {
                 card.Width = w;
                 card.Preview(session, both with { Weekly = null, Short = shortQuota with { Minutes = 10079 } }, false, null);

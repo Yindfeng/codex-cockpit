@@ -39,7 +39,9 @@ https://github.com/user-attachments/assets/4271f51c-bd87-459e-8d9a-d6e456c826fe
 
 ![Light theme](docs/light.png)
 
-- Right-click for **设置** (Settings). Choose **收起为小标签** to keep just the percentages, or **隐藏到托盘** to hide the bar. Click the tray number to bring it back.
+- Click the down arrow on the right to keep only the context percentage. Click the number to expand. Right-click and choose **隐藏到托盘** to hide the bar. Click the tray number to bring it back.
+- When the prompt becomes narrow, the bar folds automatically. Widening the prompt restores the bar unless you folded it manually.
+- Cockpit hides the bar, tab and details while it detects a question panel above the prompt. It restores your previous display mode when the question closes.
 - Unlock the bar and drag the empty space in the middle to move it. Double-click that space to realign it with the prompt. **锁定位置** locks it in place.
 - Cockpit follows the app's light or dark theme. It hides while the model picker is open when Windows reports that state. Minimizing Codex pauses polling.
 - The overlay uses Windows accessibility information to find the prompt. If a layout change or a second window puts it in the wrong place, drag it back or use **一键对齐输入框** (Align to prompt).

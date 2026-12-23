@@ -241,7 +241,7 @@ public partial class MainWindow : Window
         int? share = q == null || q.ResetsAt <= now ? null : CardModel.Rounded(q.UsedPercent);
         UpdateTray(pct, q, share, stale);
         string quotaTitle = q == null ? "额度已用" : Interval(q) + "已用";
-        bool wide = !_folded && Width >= 350;
+        bool wide = !_folded && Width >= CardBounds.FoldBelow;
         QuotaLabel.Text = wide && share.HasValue ? q!.Minutes switch
         {
             10080 => "weekly", var n when n % 60 == 0 => $"{n / 60}h", var n => $"{n}m"
@@ -265,7 +265,7 @@ public partial class MainWindow : Window
     private void LayoutStrip(bool wide)
     {
         double width = Width;
-        bool rows = width < CardBounds.TwoRowsBelow;
+        bool rows = !_folded && width < CardBounds.TwoRowsBelow;
         bool vertical = width < CardBounds.VerticalBelow;
         bool counts = wide && width >= 460 && Rail.Share.HasValue &&
             Used.Text.Length <= 8 && Capacity.Text.Length <= 6;
@@ -273,7 +273,14 @@ public partial class MainWindow : Window
         if (Height != height) Height = height;
         Band.CornerRadius = new CornerRadius(height == 40 ? 12 : 10);
         System.Windows.Documents.TextElement.SetFontSize(Strip, height == 40 ? 14 : 12.5);
-        Strip.Margin = wide ? new Thickness(15, 0, 11, 0) : new Thickness(4, 0, 4, 0);
+        bool foldButton = !_folded && width >= 380;
+        Strip.Margin = _folded ? default : wide ? new Thickness(15, 0, foldButton ? 5 : 11, 0) : new Thickness(4, 0, 4, 0);
+        ContextSide.Visibility = Limits.Visibility = ShowIf(!_folded);
+        Fold.Visibility = ShowIf(foldButton);
+        ExpandTab.Visibility = ShowIf(_folded);
+        TabValue.Text = Percent.Text;
+        TabValue.Foreground = Percent.Foreground;
+        System.Windows.Automation.AutomationProperties.SetName(ExpandTab, $"上下文 {Percent.Text}，展开状态条");
         Strip.RowDefinitions[1].Height = rows ? new GridLength(1, GridUnitType.Star) : new GridLength(0);
         Grid.SetColumnSpan(ContextSide, rows ? 3 : 1);
         Grid.SetColumnSpan(Limits, rows ? 3 : 1);
@@ -294,7 +301,7 @@ public partial class MainWindow : Window
         TrackSlot.Width = new GridLength(Rail.Visibility == Visibility.Visible ?
             track + Rail.Margin.Left + Rail.Margin.Right : 0);
         QuickCompact.Visibility = Rail.Visibility;
-        Grip.Visibility = ShowIf(!rows);
+        Grip.Visibility = ShowIf(!_folded && !rows);
         Divider.Visibility = ShowIf(!wide);
         Grip.Cursor = CanDrag ? Cursors.SizeAll : Cursors.Arrow;
         Grip.ToolTip = CanDrag ? "拖动可临时摆放 · 双击对齐输入框" : null;

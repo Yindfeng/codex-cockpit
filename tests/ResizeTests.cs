@@ -36,6 +36,22 @@ internal static class ResizeTests
         var parent = new Rect(664, 1157, 1289, 172);
         check(Anchor.ComposerBounds(new Rect(0,0,2560,1356), new Rect(742,1170,940,34), parent, 1.75) == parent,
             "allow room for actions around the text field at 175% zoom");
-        Console.WriteLine($"OK  {tests} resize/DPI cases");
+        foreach (var scale in new[] { 1, 1.25, 1.5, 1.75, 2 })
+        {
+            Rect Box(double x, double y, double w, double h) => new(x * scale, y * scale, w * scale, h * scale);
+            var host = Box(0, 0, 1450, 770);
+            var input = Box(380, 717, 736, 42);
+            var panel = Box(380, 486, 736, 224);
+            check(QuestionPanel.Adjacent(panel, input, host, scale), "question immediately above the composer");
+            check(!QuestionPanel.Adjacent(Box(12, 486, 350, 224), input, host, scale), "ignore another pane");
+            check(!QuestionPanel.Adjacent(Box(380, 385, 736, 224), input, host, scale), "ignore earlier conversation");
+            check(QuestionPanel.IsCondensed(Box(425, 728, 566, 20), input, scale), "question composer in screenshot");
+            check(!QuestionPanel.IsCondensed(Box(425, 672, 566, 20), Box(380, 661, 736, 98), scale), "normal prompt");
+            check(!QuestionPanel.IsCondensed(input, input, scale), "a bare edit is not a collapsed toolbar");
+            var mini = CardBounds.Fit(host, input, scale, true);
+            check(Math.Abs(mini.Width - 70 * scale) <= 1 && Math.Abs(mini.Height - 26 * scale) <= 1,
+                "single-number tab geometry");
+        }
+        Console.WriteLine($"OK  {tests} resize/DPI cases and question panel geometry");
     }
 }

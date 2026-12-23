@@ -11,6 +11,7 @@ namespace CodexCockpit;
 /// <summary>All rectangles are physical screen pixels, including on mixed-DPI desktops.</summary>
 public sealed record DockTarget(IntPtr Handle, Rect Window, Rect? Composer, string? ThreadTitle)
 {
+    internal bool QuestionOpen { get; init; }
     internal AutomationElement? ComposerControls { get; init; }
     internal AutomationElement? Editor { get; init; }
     internal AutomationElement? ChatTitle { get; init; }
@@ -168,6 +169,7 @@ public static class Anchor
         return host with
         {
             ThreadTitle = string.IsNullOrWhiteSpace(title) ? null : title,
+            QuestionOpen = QuestionPanel.Detected(nodes.Parent, field, box, host.Window, scale),
             Composer = box, ComposerControls = nodes.Parent, Editor = nodes.Edit, ChatTitle = nodes.Title
         };
     }
@@ -231,15 +233,23 @@ public static class Anchor
             var button = FindTitle(root, host.Window);
             if (button != null && !button.Current.IsOffscreen && button.Current.Name.Trim() is { Length: > 0 } title)
                 host = host with { ThreadTitle = title };
+            // Keep the primary pane when a second pane also exposes a rich editor.
+            // A question can add a second editor directly above the regular prompt.
+            DockTarget? selected = null;
             foreach (AutomationElement edit in root.FindAll(TreeScope.Descendants, IsType(ControlType.Edit)))
             {
                 if (!edit.Current.ClassName.StartsWith("ProseMirror", StringComparison.Ordinal)) continue;
                 var parent = TreeWalker.RawViewWalker.GetParent(edit);
                 var nodes = new Nodes(host.Handle, button, edit, parent);
                 if (Measure(host, nodes, scale) is not { } target) continue;
+                if (selected?.Composer is { } current && target.Composer is { } next &&
+                    (next.Top < current.Bottom - 2 * scale || Math.Abs(next.Left - current.Left) > 32 * scale ||
+                     Math.Abs(next.Right - current.Right) > 32 * scale)) continue;
                 _nodes = nodes;
-                return target;
+                selected = target;
+                if (target.QuestionOpen || target.Composer?.Bottom >= host.Window.Bottom - 40 * scale) break;
             }
+            if (selected != null) return selected;
         }
         catch (Exception)
         {

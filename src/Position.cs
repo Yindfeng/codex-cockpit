@@ -16,11 +16,11 @@ public partial class MainWindow
 
     private DockTarget? _target;
     private DragContext? _dragContext;
-    private bool _folded;
+    private bool _folded, _narrow, _autoFolded;
     private double _expandedWidth;
     internal bool CanDrag => !_prefs.PositionLocked && !_folded;
     private readonly ModelPicker? _picker;
-    private bool _pickerOpen;
+    private bool _pickerOpen, _questionOpen;
     private bool _locating, _dragging, _hideBar, _hideTray;
     private long _showUntil, _nextProbe, _lastMeasured;
     private double _measuredScale = 1;
@@ -56,6 +56,7 @@ public partial class MainWindow
             taskbar = ShowInTaskbar, theme = _dark ? "dark" : "light", mode = _prefs.Theme,
             follows = _dragContext == null, locked = _prefs.PositionLocked, folded = _folded,
             withCodex = CodexLaunch.Enabled, telemetry = _reading?.Used.HasValue == true,
+            questionOpen = _questionOpen, autoFolded = _autoFolded,
             pickerDetected = _picker?.Attached == true, pickerOpen = _pickerOpen,
             foreground = _frame?.Handle == GetForegroundWindow(), scale = _measuredScale,
             barRect = new[] { box.Left, box.Top, box.Right - box.Left, box.Bottom - box.Top },
@@ -97,6 +98,18 @@ public partial class MainWindow
         else { _nextProbe = 0; _ = Locate(); }
     }
 
+    internal void SetQuestionOpen(bool open)
+    {
+        if (_questionOpen == open || !Monitoring) return;
+        _questionOpen = open;
+        if (open)
+        {
+            Flyout.IsOpen = Toast.IsOpen = false;
+            if (IsVisible) Conceal();
+        }
+        else if (_preview) Observe(_host, true);
+    }
+
     private void ClearPicker()
     {
         _picker?.Track(null);
@@ -124,6 +137,7 @@ public partial class MainWindow
                 _quotaError = null;
                 _sessionError = false;
             }
+            _questionOpen = false;
             _frame = _target = null;
             _showUntil = _nextProbe = _lastMeasured = 0;
         }
@@ -144,7 +158,7 @@ public partial class MainWindow
             _poll.Start();
             _ = Refresh();
         }
-        bool show = tray && !_hideBar && !_pickerOpen &&
+        bool show = tray && !_hideBar && !_pickerOpen && !_questionOpen &&
             (foreground || _prefs.AlwaysOnTop || Environment.TickCount64 < _showUntil);
         if (!show)
         {
@@ -165,7 +179,7 @@ public partial class MainWindow
         if (_preview || _closed.IsCancellationRequested) return;
         var (state, frame) = Anchor.Snapshot();
         bool changedFrame = frame?.Window != _frame?.Window || frame?.Handle != _frame?.Handle;
-        if (frame?.Handle != _frame?.Handle) ClearPicker();
+        if (frame?.Handle != _frame?.Handle) { ClearPicker(); _questionOpen = false; }
         if (changedFrame && Flyout.IsOpen) Flyout.IsOpen = false;
         _frame = frame;
         var active = GetForegroundWindow();
@@ -179,7 +193,7 @@ public partial class MainWindow
         if (changedFrame) { _nextProbe = 0; ApplyTheme(false); }
         CheckDragContext(frame, scale);
         if (IsVisible && !Flyout.IsOpen) Align(frame, scale);
-        if (_locating || Flyout.IsOpen || Environment.TickCount64 < _nextProbe) return;
+        if (_locating || Environment.TickCount64 < _nextProbe) return;
         _locating = true;
         _nextProbe = Environment.TickCount64 + (foreground ? 290 : 2200);
         try
@@ -187,6 +201,9 @@ public partial class MainWindow
             var host = await Task.Run(Anchor.Locate);
             if (host == null || !Monitoring || _closed.IsCancellationRequested || _dragging ||
                 _frame?.Handle != host.Handle || _frame.Window != host.Window) return;
+            // An unavailable probe does not mean the card has closed.
+            if (host.Composer != null) SetQuestionOpen(host.QuestionOpen);
+            if (Flyout.IsOpen) return;
             if (host.Composer == null && _target?.Handle == host.Handle && Environment.TickCount64 - _lastMeasured < 850)
                 return;
             // Keep a valid selector across short layout stalls, including the opening animation.
@@ -229,6 +246,7 @@ public partial class MainWindow
             Opacity = 0; // Wait for the first measurement instead of flashing at an old position.
             return;
         }
+        if (editor is { } measured) AdaptToWidth(measured.Width / scale);
         var desired = CardBounds.Fit(frame.Window, editor, scale, _folded);
         if (desired.Width == 0) { Opacity = 0; return; }
         var hwnd = new WindowInteropHelper(this).Handle;
@@ -272,12 +290,36 @@ public partial class MainWindow
         _ = Locate();
     }
 
+    // Use the composer width, never the width of the little tab itself. Manual choices
+    // survive polling and take precedence until the next width transition.
+    internal void AdaptToWidth(double available)
+    {
+        // A small dead band keeps changes of one or two physical pixels from toggling the mode.
+        bool narrow = available < CardBounds.FoldBelow + (_narrow ? 12 : 0);
+        if (_folded) _expandedWidth = available;
+        if (_narrow == narrow) return;
+        _narrow = narrow;
+        if (narrow && !_folded)
+        {
+            _expandedWidth = available;
+            _autoFolded = _folded = true;
+        }
+        else if (!narrow && _autoFolded) _autoFolded = _folded = false;
+        else return;
+        Toast.IsOpen = false;
+        Width = Math.Max(MinWidth, _folded ? Math.Min(available, CardBounds.TabWidth) : available);
+        Paint();
+    }
+
+    private void FoldClick(object sender, RoutedEventArgs e) => ToggleFold();
+
     internal void ToggleFold()
     {
+        _autoFolded = false;
         Flyout.IsOpen = Toast.IsOpen = false;
         if (!_folded) _expandedWidth = Width;
         _folded = !_folded;
-        Width = _folded ? Math.Min(Width, CardBounds.TabWidth) : _expandedWidth;
+        Width = _folded ? Math.Min(Width, CardBounds.TabWidth) : Math.Max(MinWidth, _expandedWidth);
         Follow();
     }
 

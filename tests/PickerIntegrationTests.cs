@@ -8,6 +8,7 @@ using System.Windows.Automation.Peers;
 using System.Windows.Automation.Provider;
 using System.Windows.Controls;
 using System.Windows.Interop;
+using System.Windows.Media;
 using System.Windows.Threading;
 
 namespace CodexCockpit;
@@ -47,10 +48,14 @@ internal static class PickerIntegrationTests
         AutomationProperties.SetName(other, "添加文件");
         var combo = new FixtureCombo();
         AutomationProperties.SetName(combo, "选择 ChatGPT 模型");
+        var skip = new Button { Content = "跳过", Height = 26, VerticalAlignment = VerticalAlignment.Bottom };
+        var question = new GroupBox { Height = 115, Content = skip };
+        var composer = new GroupBox { Height = 92, Content = new StackPanel { Children = { other, combo } } };
+        AutomationProperties.SetAutomationId(composer, "composer");
         var host = new Window
         {
-            Content = new StackPanel { Children = { other, combo } },
-            Width = 240, Height = 100, ShowActivated = false, ShowInTaskbar = false,
+            Content = new StackPanel { Children = { question, composer } },
+            Width = 420, Height = 360, ShowActivated = false, ShowInTaskbar = false,
             WindowStyle = WindowStyle.None, WindowStartupLocation = WindowStartupLocation.Manual,
             Left = -30000, Top = -30000, Focusable = false
         };
@@ -64,6 +69,31 @@ internal static class PickerIntegrationTests
             // Drain outstanding layout work before the cross-thread UIA request needs the dispatcher.
             host.Dispatcher.Invoke(() => { }, DispatcherPriority.ApplicationIdle);
             var handle = new WindowInteropHelper(host).Handle;
+            bool DetectQuestion()
+            {
+                host.UpdateLayout();
+                double scale = VisualTreeHelper.GetDpi(host).DpiScaleX;
+                var query = Task.Run(() =>
+                {
+                    var root = AutomationElement.FromHandle(handle);
+                    var prompt = root.FindFirst(TreeScope.Descendants,
+                        new PropertyCondition(AutomationElement.AutomationIdProperty, "composer"));
+                    var bounds = prompt.Current.BoundingRectangle;
+                    return QuestionPanel.Detected(prompt, bounds, bounds, root.Current.BoundingRectangle, scale);
+                });
+                var clock = Stopwatch.StartNew();
+                while (!query.IsCompleted && clock.ElapsedMilliseconds < 5000)
+                {
+                    host.Dispatcher.Invoke(() => { }, DispatcherPriority.ApplicationIdle);
+                    Thread.Sleep(5);
+                }
+                if (!query.IsCompleted) throw new TimeoutException("Question UIA");
+                return query.GetAwaiter().GetResult();
+            }
+            if (!DetectQuestion()) throw new InvalidOperationException("Question panel with skip button not detected");
+            question.Visibility = Visibility.Collapsed;
+            if (DetectQuestion()) throw new InvalidOperationException("Stale question panel");
+            Console.WriteLine("OK  Native UIA question panel with skip button, removal and recovery");
             var peer = (FixturePeer)UIElementAutomationPeer.CreatePeerForElement(combo);
             long expandedAt = 0;
             int progress = 0;
