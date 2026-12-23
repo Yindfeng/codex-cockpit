@@ -66,7 +66,7 @@ public partial class MainWindow
     private void InitialPosition()
     {
         var screen = SystemParameters.WorkArea;
-        Width = Math.Clamp(Width, MinWidth, Math.Max(MinWidth, Math.Min(1080, screen.Width - 20)));
+        Width = Math.Clamp(CardBounds.FullWidth, MinWidth, Math.Max(MinWidth, Math.Min(1080, screen.Width - 20)));
         Left = screen.Left + (screen.Width - Width) / 2;
         Top = Math.Max(screen.Top, screen.Bottom - 185);
         Topmost = _prefs.AlwaysOnTop;

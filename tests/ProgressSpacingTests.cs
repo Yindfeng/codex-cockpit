@@ -24,6 +24,26 @@ internal static class ProgressSpacingTests
         var a = Bounds(card.Context, root);
         var b = Bounds(card.Limits, root);
         Require(a.Right <= b.Left || a.Bottom <= b.Top, $"overlap {description}");
+        var pieces = new FrameworkElement[] { card.Context, card.Threshold, card.Rail, card.QuickCompact, card.Limits }.Where(x => x.Visibility == Visibility.Visible).ToArray();
+        Rect? previous = null;
+        foreach (var item in pieces)
+        {
+            var box = Bounds(item, root);
+            Require(box.Left >= -.5 && box.Right <= root.ActualWidth + .5 && box.Width > 0 &&
+                (previous is not Rect prev || prev.Right <= box.Left + .5 || prev.Bottom <= box.Top),
+                $"{description}: strip overlap or clipping at {item.Name} {box} after {previous}");
+            previous = box;
+        }
+        if (card.QuickCompact.Visibility == Visibility.Visible && card.Rail.Visibility == Visibility.Visible)
+            Require(Bounds(card.QuickCompact, root).Left - Bounds(card.Rail, root).Right >= -.5,
+                $"{description}: no gap after track");
+        foreach (var label in new[] { card.Used, card.Capacity, card.Countdown })
+        {
+            DependencyObject? parent = label;
+            while (parent is UIElement { Visibility: Visibility.Visible } && parent != root)
+                parent = VisualTreeHelper.GetParent(parent);
+            if (parent == root) CheckText(label, description);
+        }
         foreach (var part in new FrameworkElement[] {card.ContextLabel, card.Percent, card.QuotaLabel, card.QuotaValue,
                      card.Rail, card.QuotaRail})
         {
@@ -75,6 +95,15 @@ internal static class ProgressSpacingTests
 
     private static void Arrange(Border root, double width, double height = double.PositiveInfinity)
     {
+        // Detached visuals have no presentation source to propagate a changed child's
+        // desired size up through an already measured ContentPresenter.
+        static void Remeasure(DependencyObject node)
+        {
+            if (node is UIElement ui) ui.InvalidateMeasure();
+            for (int i = 0; i < VisualTreeHelper.GetChildrenCount(node); i++)
+                Remeasure(VisualTreeHelper.GetChild(node, i));
+        }
+        Remeasure(root);
         root.Measure(new Size(width, height));
         root.Arrange(new Rect(0, 0, width, double.IsInfinity(height) ? root.DesiredSize.Height : height));
         root.UpdateLayout();
@@ -97,7 +126,7 @@ internal static class ProgressSpacingTests
         var now = DateTimeOffset.Now;
         var shortQuota = new Quota(46, now.AddMinutes(132), 300);
         var both = sample with { Short = shortQuota };
-        foreach (double scale in new[] { 1.25, 1.5 })
+        foreach (double scale in new[] { 1.25, 1.5, 1.75 })
         {
             var card = new MainWindow(preview: true);
             var dpi = new DpiScale(scale, scale);
@@ -119,7 +148,30 @@ internal static class ProgressSpacingTests
 
             card.Preview(session, both, true, 400000);
             Bar("strip");
+            Require(card.Used.Text == "135.2k /" && card.Capacity.Text == "500k" &&
+                card.Rail.Threshold == null && Math.Abs(card.Rail.ActualWidth - 120) < 1 && card.QuotaRail.Elapsed is > .29 and < .31 && card.QuotaRail.Share == .2 && card.Reset.Visibility == Visibility.Visible &&
+                card.Grip.ActualWidth >= 200 && card.QuickCompact.IsEnabled, "long strip");
+            card.Preview(session, both with { Used = 133647, Window = 258400 }, true, 129000);
+            card.Width = 736;
+            Bar("composer-strip");
+            Click(card.Threshold);
+            Detail("window-menu");
+            Require(card.Sheet.Width == 146 && card.Flyout.HorizontalOffset >= 0, "dropdown under capacity");
+            Click(card.Body.Children.OfType<Button>().Last());
+            Detail("threshold");
+            card.Width = CardBounds.FullWidth;
+            card.Preview(session, both, true, 400000);
+            Click(card.QuickCompact);
+            Bar("armed");
+            Require(card.ArmedIcon.Visibility == Visibility.Visible, "low usage arms the knob");
+            Click(card.QuickCompact);
+            Require(card.ArmedIcon.Visibility == Visibility.Collapsed, "second press clears the check");
+            Click(card.More);
+            Detail("strip-options");
             Click(card.Context);
+            Require(card.Flyout.HorizontalOffset == 0 && card.Sheet.Width == 356, "compact overview on the left");
+            Click(card.Limits);
+            Require(card.Flyout.HorizontalOffset == card.Band.ActualWidth - card.Sheet.Width, "quota on the right");
             Detail("expanded");
             card.Preview(session, both with { Compacting = true }, true, 400000);
             Detail("compacting");
@@ -179,7 +231,7 @@ internal static class ProgressSpacingTests
                 !card.ContextDetail.ToolTip.ToString()!.Contains("长会话") && !card.Compact.ToolTip.ToString()!.Contains("长会话"),
                 "no title or match source in overview and tooltips");
             card.ToggleFold();
-            foreach (int w in new[] { 60, 90, 145, 151, 152, 200, 265, 266, 268, 350, 356 })
+            foreach (int w in new[] { 60, 90, 145, 151, 152, 200, 265, 266, 268, 350, 356, 410, 460, 510, 550, 609, 610, 690, 736, 760, 900, 1062, 610, 609, 460, 350, 268 })
             {
                 card.Width = w;
                 card.Preview(session, both with { Weekly = null, Short = shortQuota with { Minutes = 10079 } }, false, null);
@@ -187,6 +239,6 @@ internal static class ProgressSpacingTests
                 Check(card, $"long period {w} at {scale:P0}");
             }
         }
-        Console.WriteLine("OK  WPF 125% and 150%: labels, stable digits, reset, offline, missing, long text and panels");
+        Console.WriteLine("OK  WPF 125%, 150% and 175%: labels, stable digits, reset, offline, missing, long text and panels");
     }
 }

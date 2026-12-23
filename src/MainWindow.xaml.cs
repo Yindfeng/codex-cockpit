@@ -60,6 +60,11 @@ public partial class MainWindow : Window
                     SetPickerOpen(open);
             }));
         }
+        _armTimer.Tick += (_, _) => ShowArmTime();
+        QuickCompact.IsVisibleChanged += (_, _) =>
+        {
+            if (!QuickCompact.IsVisible && _armTimer.IsEnabled) { CancelArm(); UpdateCompactButton(); }
+        };
         _poll.Tick += (_, _) => { ApplyTheme(false); _ = Refresh(); };
         _position.Tick += (_, _) => _ = Locate();
         _toastTimer.Tick += (_, _) => { Toast.IsOpen = false; _toastTimer.Stop(); };
@@ -81,6 +86,7 @@ public partial class MainWindow : Window
             _poll.Stop();
             _position.Stop();
             _toastTimer.Stop();
+            CancelArm();
             Flyout.IsOpen = Toast.IsOpen = false;
         };
     }
@@ -205,19 +211,26 @@ public partial class MainWindow : Window
             _configPending = false;
             Paint();
             if (Flyout.IsOpen && _page == "threshold") OpenThreshold(this, new());
+            if (Flyout.IsOpen && _page == "windows") OpenWindowMenu(Threshold, new());
         }
     }
 
     private void Paint()
     {
         if (Band == null) return;
-        LayoutStrip();
         var r = _reading;
         var pct = Pct;
         double? contextShare = pct.HasValue ? r!.Used!.Value / (double)r.Window!.Value : null;
         double? marker = _configKnown && _limit > 0 && r?.Window > _limit
             ? _limit.Value / (double)r.Window.Value : null;
         Percent.Text = pct.HasValue ? $"{pct}%" : _sessionError ? "异常" : "无数据";
+        Used.Text = CardModel.Number(r?.Used) + " /";
+        Capacity.Text = CardModel.Number(r?.Window);
+        Threshold.ToolTip = $"模型窗口 {Capacity.Text} · 自动压缩阈值（配置） {LimitLabel()}";
+        Rail.ToolTip = Threshold.ToolTip;
+        bool busy = r?.Compacting == true;
+        Percent.Foreground = Ink(pct switch { null => "Dim", >= 80 => "Critical", >= 60 => "Warning", _ => "Accent" });
+        Rail.Foreground = Ink(busy ? "Muted" : pct switch { >= 80 => "HotFill", >= 60 => "WarnFill", _ => "Fill" });
         Rail.Set(contextShare);
         System.Windows.Automation.AutomationProperties.SetName(Context, $"上下文 {Percent.Text}，展开用量详情");
         UpdateCompactButton();
@@ -227,36 +240,73 @@ public partial class MainWindow : Window
         bool stale = _quotaAt is null || now - _quotaAt > TimeSpan.FromMinutes(15) || q?.ResetsAt <= now;
         int? share = q == null || q.ResetsAt <= now ? null : CardModel.Rounded(q.UsedPercent);
         UpdateTray(pct, q, share, stale);
-        QuotaLabel.Text = q == null ? "额度已用" : Interval(q) + "已用";
+        string quotaTitle = q == null ? "额度已用" : Interval(q) + "已用";
+        bool wide = !_folded && Width >= 350;
+        QuotaLabel.Text = wide && share.HasValue ? q!.Minutes switch
+        {
+            10080 => "weekly", var n when n % 60 == 0 => $"{n / 60}h", var n => $"{n}m"
+        } : quotaTitle;
         QuotaValue.Text = QuotaText(q, now);
-        QuotaValue.Foreground = Ink(stale ? "Dim" : "Text");
-        QuotaRail.Set(share.HasValue ? q!.UsedPercent / 100 : null);
-        System.Windows.Automation.AutomationProperties.SetName(Limits, $"{QuotaLabel.Text} {QuotaValue.Text}，展开用量详情");
+        QuotaValue.Foreground = Ink(stale || !share.HasValue ? "Dim" :
+            share switch { >= 90 => "Critical", >= 75 => "Warning", _ => "Quota" });
+        QuotaRail.Foreground = Ink(stale ? "Muted" :
+            share switch { >= 90 => "HotFill", >= 75 => "WarnFill", _ => "QuotaArc" });
+        double? elapsed = share.HasValue && q!.ResetsAt.HasValue ? CardModel.ElapsedShare(q, now) : null;
+        QuotaRail.Set(share.HasValue ? q!.UsedPercent / 100 : null, elapsed);
+        System.Windows.Automation.AutomationProperties.SetName(Limits, $"{quotaTitle} {QuotaValue.Text}，展开用量详情");
 
+        Countdown.Text = share.HasValue ? CardModel.Countdown(q!.ResetsAt, now)
+            .Replace("分钟", "m").Replace('天', 'd').Replace('时', 'h').Replace('分', 'm') : "";
+        LayoutStrip(wide);
         if (_page == "overview")
             UpdateOverview(now, contextShare, marker, stale);
     }
 
-    private void LayoutStrip()
+    private void LayoutStrip(bool wide)
     {
-        bool rows = Width < CardBounds.TwoRowsBelow;
-        bool vertical = Width < CardBounds.VerticalBelow;
-        double height = CardBounds.HeightFor(Width, _folded);
+        double width = Width;
+        bool rows = width < CardBounds.TwoRowsBelow;
+        bool vertical = width < CardBounds.VerticalBelow;
+        bool counts = wide && width >= 460 && Rail.Share.HasValue &&
+            Used.Text.Length <= 8 && Capacity.Text.Length <= 6;
+        double height = CardBounds.HeightFor(width, _folded);
         if (Height != height) Height = height;
+        Band.CornerRadius = new CornerRadius(height == 40 ? 12 : 10);
+        System.Windows.Documents.TextElement.SetFontSize(Strip, height == 40 ? 14 : 12.5);
+        Strip.Margin = wide ? new Thickness(15, 0, 11, 0) : new Thickness(4, 0, 4, 0);
         Strip.RowDefinitions[1].Height = rows ? new GridLength(1, GridUnitType.Star) : new GridLength(0);
-        Grid.SetColumnSpan(Context, rows ? 3 : 1);
+        Grid.SetColumnSpan(ContextSide, rows ? 3 : 1);
         Grid.SetColumnSpan(Limits, rows ? 3 : 1);
         Grid.SetColumn(Limits, rows ? 0 : 2);
         Grid.SetRow(Limits, rows ? 1 : 0);
+        LeftColumn.Width = wide ? GridLength.Auto : new GridLength(46, GridUnitType.Star);
+        RightColumn.Width = wide ? GridLength.Auto : new GridLength(54, GridUnitType.Star);
+        CenterColumn.Width = wide ? new GridLength(1, GridUnitType.Star) : new GridLength(14);
+        ContextSide.HorizontalAlignment = HorizontalAlignment.Center;
         ContextGroup.Orientation = QuotaGroup.Orientation = vertical ? Orientation.Vertical : Orientation.Horizontal;
-        QuotaLabel.MinWidth = vertical ? 0 : 72;
-        QuotaLabel.TextWrapping = vertical ? TextWrapping.Wrap : TextWrapping.NoWrap;
-        QuotaLabel.TextAlignment = Percent.TextAlignment = QuotaValue.TextAlignment =
-            vertical ? TextAlignment.Center : TextAlignment.Right;
+        ContextLabel.Visibility = ShowIf(!counts);
+        Percent.Width = counts ? double.NaN : 48;
+        Percent.TextAlignment = vertical ? TextAlignment.Center : TextAlignment.Right;
+        Used.Visibility = Threshold.Visibility = ShowIf(counts);
+        Rail.Visibility = ShowIf(wide && Rail.Share.HasValue);
+        // Reserve both margins in the slot. The rail can never grow underneath the button.
+        double track = width >= 610 ? 120 : 72;
+        TrackSlot.Width = new GridLength(Rail.Visibility == Visibility.Visible ?
+            track + Rail.Margin.Left + Rail.Margin.Right : 0);
+        QuickCompact.Visibility = Rail.Visibility;
         Grip.Visibility = ShowIf(!rows);
+        Divider.Visibility = ShowIf(!wide);
         Grip.Cursor = CanDrag ? Cursors.SizeAll : Cursors.Arrow;
-        Grip.ToolTip = CanDrag ? "拖动可临时摆放 · 双击对齐输入框" : "右键打开设置";
-        Rail.Visibility = QuotaRail.Visibility = ShowIf(!_folded && Width >= 350);
+        Grip.ToolTip = CanDrag ? "拖动可临时摆放 · 双击对齐输入框" : null;
+
+        bool showQuota = wide && QuotaRail.Share.HasValue;
+        QuotaRail.Visibility = ShowIf(showQuota);
+        QuotaValue.Margin = showQuota ? new Thickness(6, 0, 0, 0) : default;
+        QuotaValue.Width = showQuota ? double.NaN : 48;
+        QuotaLabel.MinWidth = vertical || wide ? 0 : 72;
+        QuotaLabel.TextWrapping = vertical ? TextWrapping.Wrap : TextWrapping.NoWrap;
+        QuotaLabel.TextAlignment = QuotaValue.TextAlignment = vertical ? TextAlignment.Center : TextAlignment.Right;
+        Reset.Visibility = ShowIf(showQuota && width >= 550 && Countdown.Text.Length is > 0 and <= 8);
     }
 
     private static string Interval(Quota q) => q.Minutes == 10080 ? "每周" :

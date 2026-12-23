@@ -21,7 +21,7 @@ internal static class ResizeTests
                 Math.Abs(tab.Height - CardBounds.HeightFor(tab.Width / scale, true) * scale) <= 1,
                 "small tab remains on the top right edge of the input");
             check(place.X >= editor.Left && editor.Right - place.Width - place.X is >= 0 and < 1 &&
-                Math.Abs(place.Width - Math.Min(editor.Width, CardBounds.FullWidth * scale)) < 2,
+                Math.Abs(place.Width - editor.Width) < 2,
                 "right aligned within input in physical px");
             check(Math.Abs(editor.Top - place.Y - place.Height - 7 * scale) < 1.6, "vertical gap");
             var host = new DockTarget(IntPtr.Zero, desktop, editor, null);

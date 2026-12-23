@@ -6,10 +6,10 @@ namespace CodexCockpit;
 /// <summary>Window and editor rectangles are physical pixels. Only the content breakpoints use DIPs.</summary>
 internal readonly record struct CardBounds(int X, int Y, int Width, int Height)
 {
-    internal const int FullWidth = 356, TabWidth = 268;
+    internal const int FullWidth = 760, TabWidth = 268;
     internal const int TwoRowsBelow = 266, VerticalBelow = 152;
     internal static int HeightFor(double width, bool folded) =>
-        width < VerticalBelow ? 140 : width < TwoRowsBelow ? 60 : folded ? 32 : 36;
+        width < VerticalBelow ? 140 : width < TwoRowsBelow ? 60 : folded || width < 900 ? 32 : 40;
 
     internal static CardBounds Fit(Rect frame, Rect? editor, double scale, bool folded = false)
     {
@@ -27,14 +27,14 @@ internal readonly record struct CardBounds(int X, int Y, int Width, int Height)
         }
         else
         {
-            w = Math.Min(760 * scale, available.Width);
+            w = Math.Min(FullWidth * scale, available.Width);
             x = frame.Left + (frame.Width - w) * .5;
             double bottomGap = Math.Min(142 * scale, frame.Height * .32);
             y = frame.Bottom - bottomGap;
         }
         int left = (int)Math.Ceiling(x);
         int right = (int)Math.Floor(x + w);
-        left = Math.Max(left, right - (int)Math.Round((folded ? TabWidth : FullWidth) * scale));
+        if (folded) left = Math.Max(left, right - (int)Math.Round(TabWidth * scale));
         int h = (int)Math.Round(HeightFor((right - left) / scale, folded) * scale);
         y -= h;
         if (input.IsEmpty) y = Math.Max(frame.Top + gap, y);

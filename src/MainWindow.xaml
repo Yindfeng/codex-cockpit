@@ -2,46 +2,90 @@
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     xmlns:local="clr-namespace:CodexCockpit"
-    Title="Codex Cockpit" Width="356" Height="36" MinWidth="60"
+    Title="Codex Cockpit" Height="40" MinWidth="60"
     WindowStyle="None" ResizeMode="NoResize" AllowsTransparency="True"
     Background="Transparent" ShowActivated="False" ShowInTaskbar="False" WindowStartupLocation="Manual"
     FontFamily="Segoe UI, Microsoft YaHei UI" FontSize="13" Foreground="{DynamicResource Text}"
     UseLayoutRounding="True" TextOptions.TextFormattingMode="Display"
     KeyboardNavigation.TabNavigation="Cycle" PreviewKeyDown="OnKey"
     ToolTipService.InitialShowDelay="350">
-    <Border x:Name="Band" Background="{DynamicResource Band}" CornerRadius="9"
-            BorderBrush="{DynamicResource Edge}" BorderThickness="1"
+    <Border x:Name="Band" Background="{DynamicResource Band}" CornerRadius="12"
             MouseLeftButtonDown="BeginDrag" MouseRightButtonUp="OpenOptions">
-        <Grid x:Name="Strip" Margin="4,0">
+        <Grid x:Name="Strip" Margin="6,0">
             <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="46*"/>
-                <ColumnDefinition Width="14"/>
-                <ColumnDefinition Width="54*"/>
+                <ColumnDefinition x:Name="LeftColumn"/>
+                <ColumnDefinition x:Name="CenterColumn"/>
+                <ColumnDefinition x:Name="RightColumn" Width="Auto"/>
             </Grid.ColumnDefinitions>
             <Grid.RowDefinitions>
                 <RowDefinition/>
                 <RowDefinition Height="0"/>
             </Grid.RowDefinitions>
-            <Button x:Name="Context" Click="OpenOverview" Padding="0" Margin="0,2"
-                    ToolTip="查看用量详情 · 右键打开设置">
-                <StackPanel x:Name="ContextGroup" Orientation="Horizontal">
-                    <TextBlock x:Name="ContextLabel" Style="{StaticResource MetricLabel}" Text="上下文"/>
-                    <TextBlock x:Name="Percent" Style="{StaticResource MetricValue}" Text="无数据"/>
-                    <local:UsageTrack x:Name="Rail" Width="36" Margin="8,0,0,0"/>
-                </StackPanel>
-            </Button>
+            <Grid x:Name="ContextSide">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto"/>
+                    <ColumnDefinition Width="Auto"/>
+                    <ColumnDefinition x:Name="TrackSlot"/>
+                    <ColumnDefinition Width="Auto"/>
+                </Grid.ColumnDefinitions>
+                <Button x:Name="Context" Click="OpenOverview" Padding="0" Margin="0,2" ToolTip="上下文 · 查看用量详情">
+                    <StackPanel x:Name="ContextGroup" Orientation="Horizontal">
+                        <TextBlock x:Name="ContextLabel" Style="{StaticResource MetricLabel}" Text="上下文"/>
+                        <TextBlock x:Name="Percent" MinWidth="27" VerticalAlignment="Center" FontWeight="Bold"
+                                   Typography.NumeralAlignment="Tabular" Text="无数据"/>
+                        <TextBlock x:Name="Used" MinWidth="48" Style="{StaticResource MetricLabel}" Margin="14,0,4,0"
+                                   Typography.NumeralAlignment="Tabular" TextAlignment="Right" TextWrapping="NoWrap"/>
+                    </StackPanel>
+                </Button>
+                <Button x:Name="Threshold" Grid.Column="1" Click="OpenWindowMenu" Background="{DynamicResource Subtle}"
+                        Padding="7,0,5,0" Height="21" AutomationProperties.Name="自动压缩阈值">
+                    <StackPanel Orientation="Horizontal">
+                        <TextBlock x:Name="Capacity" Typography.NumeralAlignment="Tabular" VerticalAlignment="Center"/>
+                        <Path Data="M2.5 3.5 L5 6 L7.5 3.5" Width="10" Height="10" Margin="4,0,0,0"
+                              VerticalAlignment="Center" Stroke="{DynamicResource Dim}" StrokeThickness="1.3"/>
+                    </StackPanel>
+                </Button>
+                <local:UsageTrack x:Name="Rail" Grid.Column="2" Height="10" Margin="14,0,2,0"/>
+                <Button x:Name="QuickCompact" Grid.Column="3" Click="OnCompact" Width="22" Height="24" Padding="0"
+                        ToolTipService.ShowOnDisabled="True">
+                    <Grid Width="20" Height="20">
+                        <Ellipse x:Name="Knob" Fill="{DynamicResource Track}"/>
+                        <Path x:Name="KnobIcon" StrokeThickness="1.3" StrokeLineJoin="Round"
+                              StrokeStartLineCap="Round" StrokeEndLineCap="Round"
+                              Data="M6 11H9V14 M14 9H11V6 M11 9L14.5 5.5 M5.5 14.5L9 11"/>
+                        <Grid x:Name="ArmedIcon" Visibility="Collapsed">
+                            <Ellipse Width="18" Height="18" Stroke="{DynamicResource OnFill}" Opacity="0.35" StrokeThickness="1.6"/>
+                            <Ellipse x:Name="ArmedRing" Width="18" Height="18" Stroke="{DynamicResource OnFill}"
+                                     StrokeThickness="1.6" RenderTransformOrigin="0.5,0.5">
+                                <Ellipse.RenderTransform><RotateTransform Angle="-90"/></Ellipse.RenderTransform>
+                            </Ellipse>
+                            <Path Data="M6.6 10.3L8.9 12.6L13.4 7.7" Stroke="{DynamicResource OnFill}" StrokeThickness="1.9"
+                                  StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"/>
+                        </Grid>
+                        <Grid x:Name="BusyIcon" Visibility="Collapsed">
+                            <Ellipse Width="9.6" Height="9.6" Stroke="{DynamicResource Muted}" StrokeThickness="1.5"/>
+                            <Path Data="M10 5.2A4.8 4.8 0 0 1 10 14.8Z" Fill="{DynamicResource Muted}"/>
+                        </Grid>
+                    </Grid>
+                </Button>
+            </Grid>
             <Grid x:Name="Grip" Grid.Column="1" Background="Transparent">
-                <Border Width="1" Height="14" Background="{DynamicResource Edge}"/>
+                <Border x:Name="Divider" Width="1" Height="14" Background="{DynamicResource Edge}"/>
             </Grid>
             <Button x:Name="Limits" Grid.Column="2" Click="OpenOverview" Padding="0" Margin="0,2"
-                    ToolTip="查看用量详情 · 右键打开设置">
+                    ToolTip="查看已用额度和重置时间 · 右键打开设置">
                 <StackPanel x:Name="QuotaGroup" Orientation="Horizontal">
+                    <local:UsageRing x:Name="QuotaRail" Margin="0,0,6,0" ToolTip="外圈为已用额度，内圈为已过时间"/>
                     <TextBlock x:Name="QuotaLabel" Style="{StaticResource MetricLabel}" Text="额度已用"/>
-                    <TextBlock x:Name="QuotaValue" Style="{StaticResource MetricValue}" Text="无数据"/>
-                    <local:UsageTrack x:Name="QuotaRail" Width="36" Margin="8,0,0,0"/>
+                    <TextBlock x:Name="QuotaValue" FontWeight="Bold" VerticalAlignment="Center"
+                               Typography.NumeralAlignment="Tabular" Text="无数据"/>
+                    <StackPanel x:Name="Reset" Orientation="Horizontal" Margin="6,0,0,0" ToolTip="距离额度重置">
+                        <TextBlock Text="↻" Margin="0,0,4,0" Style="{StaticResource MetricLabel}"/>
+                        <TextBlock x:Name="Countdown" Style="{StaticResource MetricLabel}" TextWrapping="NoWrap"
+                                   Typography.NumeralAlignment="Tabular"/>
+                    </StackPanel>
                 </StackPanel>
             </Button>
-
             <Popup x:Name="Flyout" Placement="Top" PlacementTarget="{Binding ElementName=Band}"
                    StaysOpen="False" AllowsTransparency="True">
                 <Border x:Name="Sheet" CornerRadius="11" Background="{DynamicResource Surface}" BorderThickness="1"

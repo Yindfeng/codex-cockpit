@@ -110,17 +110,25 @@ internal sealed class Preferences
 
     private static readonly Dictionary<string, (string Light, string Dark)> Palette = new()
     {
-        ["Band"]     = ("#FAFAFB", "#131316"),
-        ["Surface"]  = ("#FFFFFF", "#19191C"),
-        ["Edge"]     = ("#DFE0E5", "#333339"),
-        ["Subtle"]   = ("#E9EBFF", "#282745"),
-        ["Hover"]    = ("#F1F2FF", "#222239"),
-        ["Text"]     = ("#191A21", "#F1F2F5"),
-        ["Dim"]      = ("#595C69", "#B2B4BF"),
-        ["Focus"]    = ("#5944D9", "#6954EB"),
-        ["Accent"]   = ("#704FF3", "#7B5CFB"),
-        ["ArcStart"] = ("#4954E6", "#5D5FF1"),
-        ["Track"]    = ("#E1E2E8", "#35353E")
+        ["Band"]     = ("#EFEEEC", "#222220"),
+        ["Surface"]  = ("#FFFFFF", "#1F1E1D"),
+        ["Edge"]     = ("#DDDBD6", "#2E2D2B"),
+        ["Subtle"]   = ("#E4E3DF", "#343331"),
+        ["Hover"]    = ("#F0EFEC", "#2C2B29"),
+        ["Text"]     = ("#1A1A19", "#F2F1EC"),
+        ["Dim"]      = ("#666666", "#A3A29C"),
+        ["Focus"]    = ("#666666", "#A3A29C"),
+        ["Accent"]   = ("#C15F3C", "#D97757"),
+        ["Quota"]    = ("#2A4FA3", "#B1B9F9"),
+        ["Warning"]  = ("#966C1E", "#FFC107"),
+        ["Critical"] = ("#AB2B3F", "#FF6B80"),
+        ["Fill"]     = ("#D97757", "#D97757"),
+        ["QuotaArc"] = ("#6B8AFD", "#6B8AFD"),
+        ["WarnFill"] = ("#E0A030", "#E0A030"),
+        ["HotFill"]  = ("#E5484D", "#E5484D"),
+        ["OnFill"]   = ("#FFFFFF", "#FFFFFF"),
+        ["Muted"]    = ("#CC888888", "#CC888888"),
+        ["Track"]    = ("#44888888", "#44888888")
     };
 
     internal static Color ColorFor(string key, bool dark)

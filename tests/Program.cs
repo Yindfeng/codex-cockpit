@@ -79,6 +79,10 @@ internal static class Program
             using var file = File.Create(Path.Combine(outDir, name + ".png"));
             encoder.Save(file);
         }
+        Check(Preferences.ColorFor("Band", true) == Color.FromRgb(34, 34, 32) &&
+            Preferences.ColorFor("Band", false) == Color.FromRgb(239, 238, 236), "warm gray themes");
+        Render("wide-dark", 1062, sample, true);
+        Render("wide-light", 1062, sample, false);
         Render("light", CardBounds.FullWidth, sample, false);
         Check(window.Percent.Text == "27%" && window.QuotaValue.Text == "20%" &&
             window.Compact.IsEnabled, "healthy state");
@@ -104,6 +108,8 @@ internal static class Program
             if (outDir != null) badge.Save(Path.Combine(outDir, $"badge{n}.png"), System.Drawing.Imaging.ImageFormat.Png);
         }
         Render("dark", CardBounds.FullWidth, sample, true);
+        Render("composer", 736, sample with { Used = 133647, Window = 258400, Busy = true,
+            Weekly = new Quota(6, now.AddHours(157), 10080) }, true, 129000);
         Button? Redock()
         {
             window.More.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
@@ -130,7 +136,7 @@ internal static class Program
         Check(!window.CanDrag && window.Width == CardBounds.TabWidth && window.Percent.Text == "27%" &&
             window.QuotaValue.Text == "20%" && window.QuotaLabel.Text == "每周已用", "compact tab retains both labels");
         window.ToggleFold();
-        Check(window.CanDrag && window.Width == CardBounds.FullWidth && window.Height == 36, "restore regular strip");
+        Check(window.CanDrag && window.Width == CardBounds.FullWidth && window.Height == 32, "restore regular strip");
         var fullReading = sample with { Used = 258400, Window = 258400, Weekly = sample.Weekly! with { UsedPercent = 100 } };
         Render("tabFull", 350, fullReading, false, folded: true);
         foreach (int width in new[] { 90, 119, 145, 146, 160, 195, 255, 305, 330, 349, 350, 492, 608, 690, 710, 746 })
@@ -163,7 +169,7 @@ internal static class Program
         Render("waiting", 746, sample with { Busy = true, Weekly = null, Used = null, Window = null }, false);
         Check(window.Compact.IsEnabled && window.Percent.Text == "无数据", "empty/busy");
         Render("working", 746, sample with { Compacting = true }, true);
-        Check(!window.Compact.IsEnabled, "already compacting");
+        Check(!window.Compact.IsEnabled && !window.QuickCompact.IsEnabled, "already compacting");
         Render("markerEnd", 350, sample with { Used = 500000 }, false, 499999);
         Render("overLimit", 145, sample with { Used = 600000 }, true, 499999);
         Render("empty", 492, sample with { Used = 0 }, true, 1);
@@ -205,7 +211,7 @@ internal static class Program
             Check(tray.IsVisible && tray.TrayVisible && !tray.ShowInTaskbar, "show without taskbar button");
             var handle = new System.Windows.Interop.WindowInteropHelper(tray).Handle;
             Check((GetWindowLongPtr(handle, -20).ToInt64() & 0x40080) == 0x80, "tool window without WS_EX_APPWINDOW");
-            foreach (int width in new[] { 1062, 746, 690, 608, 492, 350, 260, 175, 355, 715, 1080 })
+            foreach (int width in new[] { 1062, 746, 690, 610, 609, 550, 492, 460, 350, 260, 175, 355, 715, 1080 })
             {
                 tray.Width = width;
                 var wait = System.Diagnostics.Stopwatch.StartNew();
@@ -219,6 +225,14 @@ internal static class Program
                 ProgressSpacingTests.Check(tray, $"resize at {width} DIPs");
                 Check(tray.Context.IsVisible && tray.Limits.IsVisible, "two metrics at every width");
             }
+            tray.QuickCompact.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Check(tray.ArmedIcon.IsVisible, "armed button at low usage");
+            tray.SetPickerOpen(true);
+            tray.SetPickerOpen(false);
+            Check(!tray.ArmedIcon.IsVisible, "hiding cancels confirmation");
+            tray.Preview(a, sample with { Used = 300000 }, true, null);
+            tray.QuickCompact.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Check(!tray.ArmedIcon.IsVisible, "60 percent needs no second press");
             Console.WriteLine($"OK  Live WPF resize and progress spacing at {VisualTreeHelper.GetDpi(tray).DpiScaleX:P0}");
             tray.Preview(a, sample with { Short = new Quota(46, now.AddHours(2), 300) }, true, null);
             tray.Context.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));

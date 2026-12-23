@@ -54,12 +54,25 @@ public partial class MainWindow
         Toast.IsOpen = false;
         Body.Children.Clear();
         Sheet.Width = width;
+        Sheet.Padding = page == "windows" ? new Thickness(4) : new Thickness(12, 10, 12, 10);
         Overview.Visibility = ShowIf(page == "overview");
         Body.Visibility = ShowIf(page != "overview");
         PageScroll.MaxHeight = Math.Max(120, SystemParameters.WorkArea.Height * .8 - 30);
         PageScroll.ScrollToTop();
-        // Anchor the right edge to the strip, even when navigating away from a button in the popup.
-        Flyout.HorizontalOffset = Band.ActualWidth - width;
+        // Keep direct strip actions near the clicked control. Subpages keep the same anchor.
+        if (!Flyout.IsOpen) _popupAnchor = null;
+        Flyout.HorizontalOffset = PopupOffset(width);
+    }
+
+    private FrameworkElement? _popupAnchor;
+
+    private double PopupOffset(double width)
+    {
+        if (_page == "windows" && _popupAnchor == Threshold)
+            return Math.Max(0, Threshold.TranslatePoint(new Point(Threshold.ActualWidth, 0), Band).X - width);
+        if (_popupAnchor == null || Band.ActualWidth <= width) return Band.ActualWidth - width;
+        var center = _popupAnchor.TranslatePoint(new Point(_popupAnchor.ActualWidth / 2, 0), Band);
+        return Math.Clamp(center.X - width / 2, 0, Band.ActualWidth - width);
     }
 
     private void CloseSheet(object sender, RoutedEventArgs e) => Flyout.IsOpen = false;
@@ -67,9 +80,9 @@ public partial class MainWindow
     private void OpenOverview(object sender, RoutedEventArgs e)
     {
         _inputHint = null;
-        PreparePage("overview", CardBounds.FullWidth);
+        PreparePage("overview", 356);
         Paint();
-        Present();
+        Present(sender);
     }
 
     private void RefreshLimits(object sender, RoutedEventArgs e)
@@ -86,7 +99,7 @@ public partial class MainWindow
             $"{CardModel.Number(_reading!.Used)} / {CardModel.Number(_reading.Window)} tokens" +
             (state.Length == 0 ? "" : "  ·  " + state);
         ContextDetail.Update("上下文", Percent.Text, detail, share, marker);
-        ContextDetail.ToolTip = $"自动压缩阈值 {LimitLabel()}";
+        ContextDetail.ToolTip = $"自动压缩阈值（配置） {LimitLabel()}";
         UpdatePeriod(WeekDetail, _weekly, "每周已用", now);
         UpdatePeriod(ShortDetail, _short, "短周期已用", now);
         RefreshQuota.Content = _quotaPending ? "刷新中" : "刷新额度";
@@ -119,8 +132,13 @@ public partial class MainWindow
         header.Children.Add(Label(heading, "Text", 15, true));
         Body.Children.Add(header);
     }
-    private void Present()
+    private void Present(object? sender = null)
     {
+        if (sender == Context || sender == Threshold || sender == Limits)
+        {
+            _popupAnchor = (FrameworkElement)sender;
+            Flyout.HorizontalOffset = PopupOffset(Sheet.Width);
+        }
         if (_preview && !IsVisible) return;
         Flyout.IsOpen = true;
         if (_page == "overview")
@@ -221,7 +239,7 @@ public partial class MainWindow
             HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
             MaxHeight = Math.Min(235, SystemParameters.WorkArea.Height * .32), Margin = new Thickness(0, 4, 0, 0)
         });
-        Present();
+        Present(sender);
     }
 
     private void SelectSession(string? id)
@@ -251,10 +269,23 @@ public partial class MainWindow
         Present();
     }
 
+    private void OpenWindowMenu(object sender, RoutedEventArgs e)
+    {
+        PreparePage("windows", 146);
+        foreach (var n in CardModel.Presets(_reading?.Window))
+            Row(CardModel.Number(n), () => ConfirmThreshold(n), selected: _configKnown && _limit == n,
+                enabled: !Acting && !_configPending && _configKnown && _limit != n);
+        Row("自动", () => ConfirmThreshold(null), selected: _configKnown && _limit == null,
+            enabled: !Acting && !_configPending && _configKnown && _limit != null);
+        Line();
+        Row("阈值设置", () => OpenThreshold(this, new()), "›");
+        Present(sender);
+    }
+
     private void OpenThreshold(object sender, RoutedEventArgs e)
     {
         Start("threshold", "自动压缩阈值", 293);
-        Note($"模型窗口 {CardModel.Number(_reading?.Window)}  ·  当前设置 {LimitLabel()}");
+        Note($"模型窗口 {CardModel.Number(_reading?.Window)}  ·  配置值 {LimitLabel()}");
         if (_configError != null) Note(_configError);
         if (_configKnown)
         {
@@ -265,7 +296,7 @@ public partial class MainWindow
                     $"窗口的 {CardModel.Percent(n, _reading?.Window)}%", _limit == n, !Acting && n != _limit);
             if (choices.Count == 0) Note("等待会话上报模型窗口后显示可选阈值。");
             Line();
-            Note("此设置会影响其他会话。进度条按模型窗口计算，详情中的竖线表示自定义阈值。");
+            Note("竖线表示配置中保存的阈值。已打开的会话可能仍使用旧值，重新加载后再确认。");
         }
         if (!_configPending) Row("重新读取设置", () =>
         {
@@ -273,7 +304,7 @@ public partial class MainWindow
             _ = ReadConfig();
             Tell("正在重新读取 Codex 配置");
         }, "↻", enabled: !Acting);
-        Present();
+        Present(sender);
     }
 
     private void ConfirmThreshold(long? value)
@@ -301,7 +332,7 @@ public partial class MainWindow
             _limit = value;
             _configKnown = true;
             _configError = null;
-            Tell("已保存。新会话将使用更新后的设置。");
+            Tell("已保存配置。当前会话可能仍使用旧值。");
         }
         catch (Exception ex)
         {

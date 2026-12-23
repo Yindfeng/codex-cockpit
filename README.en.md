@@ -28,10 +28,10 @@ https://github.com/user-attachments/assets/4271f51c-bd87-459e-8d9a-d6e456c826fe
 
 | Control | What it does |
 | --- | --- |
-| **上下文** · Context | Estimates the share of the model's context window used by the last request. The vertical mark shows your configured auto-compaction threshold. |
-| **每周已用** · Weekly usage | Shows the weekly percentage used when available. Otherwise the bar shows the shorter usage window. Open the panel to see reset times. |
+| **上下文** · Context | Shows the share of the model's context window used by the last request. Click the capacity dropdown to choose an auto-compaction threshold. The vertical mark in the details panel shows the saved setting. An open session may still use the previous value. |
+| **weekly** · Weekly usage | The outer ring shows how much of the allowance you’ve used. The inner ring shows how much of the period has elapsed. If weekly data is unavailable, the bar shows the shorter usage window. Click to see reset times. |
 | **切换会话** · Switch session | Pins the display to a session. By default, Cockpit follows the active Codex window. |
-| **填入 /compact** · Insert command | Puts `/compact` in the active Codex window's empty prompt. You review and send it yourself. |
+| **填入 /compact** · Insert command | Below 60% context usage, click the arrows at the end of the bar, then click the check mark within three seconds. At 60% or above, click once. The details panel always takes one click. Review and send `/compact` in Codex yourself. |
 
 **Pinning only changes the displayed session.** The command always goes to the active Codex window. Existing drafts and attachments stay in place. If Windows cannot write to the prompt, type `/compact` yourself. Compaction summarizes earlier context and can consume account allowance.
 
@@ -40,7 +40,7 @@ https://github.com/user-attachments/assets/4271f51c-bd87-459e-8d9a-d6e456c826fe
 ![Light theme](docs/light.png)
 
 - Right-click for **设置** (Settings). Choose **收起为小标签** to keep just the percentages, or **隐藏到托盘** to hide the bar. Click the tray number to bring it back.
-- Unlock the bar and drag the center divider to move it. Double-click the divider to realign it with the prompt. **锁定位置** locks it in place.
+- Unlock the bar and drag the empty space in the middle to move it. Double-click that space to realign it with the prompt. **锁定位置** locks it in place.
 - Cockpit follows the app's light or dark theme. It hides while the model picker is open when Windows reports that state. Minimizing Codex pauses polling.
 - The overlay uses Windows accessibility information to find the prompt. If a layout change or a second window puts it in the wrong place, drag it back or use **一键对齐输入框** (Align to prompt).
 

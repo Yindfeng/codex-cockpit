@@ -27,13 +27,11 @@ internal static class Badge
         Drawing.Color Tone(string key)
         {
             var color = Preferences.ColorFor(key, dark);
-            return Drawing.Color.FromArgb(color.R, color.G, color.B);
+            return Drawing.Color.FromArgb(color.A, color.R, color.G, color.B);
         }
         using var bg = new Drawing.SolidBrush(Tone("Band"));
         using var track = new Drawing.Pen(Tone("Track"), 5f);
-        using var arc = new Drawing.Drawing2D.LinearGradientBrush(new Drawing.Point(0, 0), new Drawing.Point(64, 0),
-            Tone("ArcStart"), Tone("Accent"));
-        using var line = new Drawing.Pen(arc, 5.5f)
+        using var line = new Drawing.Pen(Tone("Accent"), 5.5f)
             { StartCap = LineCap.Round, EndCap = LineCap.Round };
         g.FillEllipse(bg, 0, 0, 64, 64);
         g.DrawEllipse(track, 3.5f, 3.5f, 57, 57);
