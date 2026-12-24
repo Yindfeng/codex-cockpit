@@ -1,6 +1,6 @@
 # Codex Cockpit
 
-[English](README.en.md) · [下载 Windows x64 版](https://github.com/Yindfeng/codex-cockpit/releases/download/v1.6.0/CodexCockpit-v1.6.0-win-x64.zip) · [操作演示](#操作演示) · [使用指南](docs/guide.md)
+[English](README.en.md) · [下载 Windows x64 版](https://github.com/Yindfeng/codex-cockpit/releases/download/v1.6.1/CodexCockpit-v1.6.1-win-x64.zip) · [操作演示](#操作演示) · [使用指南](docs/guide.md)
 
 在 Windows 版 Codex 输入框上方，用一行看清当前对话占了多少上下文、本周额度用了多少、还要多久重置。
 
@@ -25,7 +25,7 @@
 ## 安装
 
 1. 准备 Windows x64、Codex 桌面版和 [.NET 10 桌面运行时](https://dotnet.microsoft.com/download/dotnet/10.0)。
-2. 下载[主程序 ZIP](https://github.com/Yindfeng/codex-cockpit/releases/download/v1.6.0/CodexCockpit-v1.6.0-win-x64.zip)，解压到固定目录。打开 Codex，再双击 `CodexCockpit.exe`。
+2. 下载[主程序 ZIP](https://github.com/Yindfeng/codex-cockpit/releases/download/v1.6.1/CodexCockpit-v1.6.1-win-x64.zip)，解压到固定目录。打开 Codex，再双击 `CodexCockpit.exe`。
 3. 想让它每次跟着 Codex 打开，右键状态条，勾选 **随 Codex 启动**。关闭最后一个 Codex 窗口后，程序会自动退出。
 
 日常使用只需主程序。[会话插件](docs/guide.md#可选的-codex-插件)供需要在启动或恢复会话时运行的用户单独安装。

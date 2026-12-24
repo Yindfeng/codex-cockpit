@@ -20,7 +20,8 @@ public partial class MainWindow
     private double _expandedWidth;
     internal bool CanDrag => !_prefs.PositionLocked && !_folded;
     private readonly ModelPicker? _picker;
-    private bool _pickerOpen, _questionOpen;
+    private bool _pickerOpen, _questionOpen, _trackingForeground;
+    private readonly DockGuard _dock = new();
     private bool _locating, _dragging, _hideBar, _hideTray;
     private long _showUntil, _nextProbe, _lastMeasured;
     private double _measuredScale = 1;
@@ -66,6 +67,9 @@ public partial class MainWindow
 
     private void InitialPosition()
     {
+        // Preserve a manually folded tab across a local hot replacement only.
+        // Normal launches and saved preferences remain unchanged.
+        _folded = !_preview && Environment.GetEnvironmentVariable("CODEX_COCKPIT_RESTORE_FOLDED") == "1";
         var screen = SystemParameters.WorkArea;
         Width = Math.Clamp(CardBounds.FullWidth, MinWidth, Math.Max(MinWidth, Math.Min(1080, screen.Width - 20)));
         Left = screen.Left + (screen.Width - Width) / 2;
@@ -88,6 +92,7 @@ public partial class MainWindow
     {
         if (_pickerOpen == open || !Monitoring) return;
         _pickerOpen = open;
+        _dock.Reset();
         if (open)
         {
             if (IsVisible) Conceal();
@@ -158,7 +163,7 @@ public partial class MainWindow
             _poll.Start();
             _ = Refresh();
         }
-        bool show = tray && !_hideBar && !_pickerOpen && !_questionOpen &&
+        bool show = tray && !_hideBar && !_pickerOpen && !_questionOpen && (_preview || _dock.Ready) &&
             (foreground || _prefs.AlwaysOnTop || Environment.TickCount64 < _showUntil);
         if (!show)
         {
@@ -184,47 +189,67 @@ public partial class MainWindow
         _frame = frame;
         var active = GetForegroundWindow();
         bool foreground = frame != null && (active == frame.Handle || IsActive || Flyout.IsOpen || _trayPanel?.IsActive == true);
+        bool track = foreground || _prefs.AlwaysOnTop || Environment.TickCount64 < _showUntil;
+        if (changedFrame || track != _trackingForeground)
+        {
+            _trackingForeground = track;
+            _dock.Reset();
+            _nextProbe = 0;
+        }
         bool exit = _lifetime.ShouldExit(state, Environment.TickCount64,
             Acting || _dragging || ComponentDispatcher.IsThreadModal);
         Observe(state, foreground);
         if (exit) { Close(); return; }
         if (frame == null || !Monitoring || _dragging) return;
-        double scale = Math.Clamp(GetDpiForWindow(frame.Handle) / 96d, 1, 5);
-        if (changedFrame) { _nextProbe = 0; ApplyTheme(false); }
+        uint dpi = GetDpiForWindow(frame.Handle);
+        if (dpi == 0) { InvalidateDock(); return; }
+        double scale = Math.Clamp(dpi / 96d, 1, 5);
+        if (changedFrame) ApplyTheme(false);
         CheckDragContext(frame, scale);
-        if (IsVisible && !Flyout.IsOpen) Align(frame, scale);
         if (_locating || Environment.TickCount64 < _nextProbe) return;
         _locating = true;
-        _nextProbe = Environment.TickCount64 + (foreground ? 290 : 2200);
+        _nextProbe = Environment.TickCount64 + (track ? 180 : 2200);
         try
         {
             var host = await Task.Run(Anchor.Locate);
-            if (host == null || !Monitoring || _closed.IsCancellationRequested || _dragging ||
-                _frame?.Handle != host.Handle || _frame.Window != host.Window) return;
-            // An unavailable probe does not mean the card has closed.
-            if (host.Composer != null) SetQuestionOpen(host.QuestionOpen);
-            if (Flyout.IsOpen) return;
-            if (host.Composer == null && _target?.Handle == host.Handle && Environment.TickCount64 - _lastMeasured < 850)
+            if (!Monitoring || _closed.IsCancellationRequested || _dragging) return;
+            if (host == null || _frame?.Handle != host.Handle || _frame.Window != host.Window ||
+                frame != _frame || track != _trackingForeground || GetDpiForWindow(frame.Handle) != dpi)
+            {
+                InvalidateDock();
                 return;
+            }
+            _dock.Sample(host);
+            if (host.QuestionOpen) SetQuestionOpen(true);
+            else if (_dock.Ready) SetQuestionOpen(false);
+            if (!_dock.Ready && IsVisible) Conceal();
+            if (Flyout.IsOpen) return;
             // Keep a valid selector across short layout stalls, including the opening animation.
             if (host.ComposerControls != null) _picker?.Track(host.ComposerControls);
             else if (Environment.TickCount64 - _lastMeasured > 2500 && !_pickerOpen) ClearPicker();
+            // Preserve session metadata during UIA gaps, never the right to display.
+            if (host.Composer == null) return;
             bool changed = host.ThreadTitle != _target?.ThreadTitle;
             _target = host;
-            if (host.Composer != null)
-            {
-                _measuredScale = scale;
-                _lastMeasured = Environment.TickCount64;
-            }
+            _measuredScale = scale;
+            _lastMeasured = Environment.TickCount64;
             if (changed && _pin == null) _ = Refresh();
             CheckDragContext(host, scale);
+            if (_dock.Ready && !IsVisible)
+                Observe(state, GetForegroundWindow() == host.Handle || _trayPanel?.IsActive == true);
             if (IsVisible && !Flyout.IsOpen) Align(host, scale);
         }
         catch (Exception ex) when (ex is InvalidOperationException or AggregateException or ExternalException)
         {
-            // The native window can disappear during an accessibility query.
+            InvalidateDock();
         }
         finally { _locating = false; }
+    }
+
+    private void InvalidateDock()
+    {
+        _dock.Reset();
+        if (IsVisible) Conceal();
     }
 
     // Check even while hidden, so a later reveal never reuses a different chat's screen position.
@@ -237,16 +262,9 @@ public partial class MainWindow
 
     private void Align(DockTarget frame, double scale)
     {
+        if (!_dock.Ready || frame.QuestionOpen || frame.Composer is not { } editor) return;
         if (_dragContext != null) { Opacity = 1; return; }
-        var editor = _target?.Handle == frame.Handle && _target.Window == frame.Window ? _target.Composer : null;
-        if (editor == null && _target?.Handle == frame.Handle && Environment.TickCount64 - _lastMeasured < 850)
-            editor = CardBounds.Project(_target, frame.Window, scale, _measuredScale);
-        if (editor == null && (_target == null || _target.Handle != frame.Handle))
-        {
-            Opacity = 0; // Wait for the first measurement instead of flashing at an old position.
-            return;
-        }
-        if (editor is { } measured) AdaptToWidth(measured.Width / scale);
+        AdaptToWidth(editor.Width / scale);
         var desired = CardBounds.Fit(frame.Window, editor, scale, _folded);
         if (desired.Width == 0) { Opacity = 0; return; }
         var hwnd = new WindowInteropHelper(this).Handle;

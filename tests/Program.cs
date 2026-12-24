@@ -18,6 +18,14 @@ internal static class Program
     [STAThread]
     private static void Main(string[] args)
     {
+        QuestionOcclusionTests.Run(Check);
+        if (args is ["--occlusion-test"])
+        {
+            var fixture = new App { ResourcesOnly = true, ShutdownMode = ShutdownMode.OnExplicitShutdown };
+            fixture.InitializeComponent();
+            PickerIntegrationTests.Run();
+            return;
+        }
         TelemetryTests.Run();
         Console.WriteLine("OK  Local session fixtures");
         RpcTests.Run();

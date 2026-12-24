@@ -1,6 +1,6 @@
 {
   "name": "context-card",
-  "version": "1.6.0",
+  "version": "1.6.1",
   "description": "在 Windows 上跟随 Codex 输入框，显示上下文用量和账户额度，可填入 /compact 命令。",
   "license": "MIT",
   "hooks": "./hooks/hooks.json",

@@ -9,36 +9,38 @@ internal static class QuestionPanel
     // When a question takes the input area, Codex collapses the regular composer
     // to a single toolbar row. Avoid that row even if the card is not in UIA yet.
     internal static bool IsCondensed(Rect field, Rect box, double scale) =>
-        box.Height <= 55 * scale && field.Height <= 36 * scale &&
+        box.Height - field.Height <= 26 * scale && box.Bottom - field.Bottom <= 18 * scale &&
         box.Width - field.Width >= 70 * scale && field.Left - box.Left >= 24 * scale &&
         box.Right - field.Right >= 36 * scale;
 
     internal static bool Adjacent(Rect panel, Rect box, Rect window, double scale) =>
-        !panel.IsEmpty && panel.Height >= 48 * scale && panel.Height < window.Height * .8 &&
+        !panel.IsEmpty && panel.Height >= 32 * scale && panel.Height < window.Height &&
+        panel.IntersectsWith(window) &&
         Math.Abs(panel.Bottom - box.Top) <= 24 * scale &&
         Math.Abs(panel.Left - box.Left) <= 32 * scale &&
         Math.Abs(panel.Right - box.Right) <= 32 * scale;
 
     internal static bool Detected(AutomationElement? composer, Rect field, Rect box, Rect window, double scale)
     {
-        if (composer == null) return false;
         if (IsCondensed(field, box, scale)) return true;
-        // A second layout leaves the normal controls visible below the question.
-        // Only inspect nearby siblings. Do not query chat text or editor values.
+        // Electron can insert several wrappers and empty siblings before the
+        // composer. Bound the walk to the area alongside the input.
+        // A detached node must invalidate this measurement, not signal "clear".
         var walker = TreeWalker.RawViewWalker;
-        try
+        for (int depth = 0; depth < 8 && composer != null; depth++)
         {
-            for (int i = 0; i < 4 && composer != null; i++)
+            var sibling = composer;
+            for (int i = 0; i < 3; i++)
             {
-                var panel = walker.GetPreviousSibling(composer);
-                if (panel != null && Adjacent(panel.Current.BoundingRectangle, box, window, scale) &&
-                    !panel.Current.IsOffscreen && HasAnswerControls(panel, box, scale)) return true;
-                composer = walker.GetParent(composer);
-                if (composer != null && composer.Current.BoundingRectangle.Height >= window.Height * .85) break;
+                sibling = walker.GetPreviousSibling(sibling);
+                if (sibling == null) break;
+                var panel = sibling.Current.BoundingRectangle;
+                if (Adjacent(panel, box, window, scale) && !sibling.Current.IsOffscreen &&
+                    HasAnswerControls(sibling, box, scale)) return true;
             }
+            composer = walker.GetParent(composer);
+            if (composer != null && composer.Current.BoundingRectangle.Height >= window.Height * .85) break;
         }
-        catch (Exception ex) when (ex is ElementNotAvailableException or InvalidOperationException or
-            System.Runtime.InteropServices.COMException) { /* A sibling disappeared during reflow. */ }
         return false;
     }
 
@@ -52,11 +54,13 @@ internal static class QuestionPanel
         {
             var control = element.Current;
             if (control.IsOffscreen) continue;
-            if (control.ControlType == ControlType.RadioButton) return true;
             var bounds = control.BoundingRectangle;
-            if (bounds.IsEmpty || bounds.Bottom < box.Top - 60 * scale || bounds.Top >= box.Top) continue;
+            if (bounds.IsEmpty || bounds.Right <= box.Left || bounds.Left >= box.Right || bounds.Top >= box.Top) continue;
+            if (control.ControlType == ControlType.RadioButton) return true;
+            if (bounds.Bottom < box.Top - 68 * scale) continue;
             if (control.ControlType == ControlType.Edit || control.Name.Trim().ToLowerInvariant() is
-                "跳过" or "下一题" or "提交" or "发送" or "skip" or "next" or "submit" or "send") return true;
+                "跳过" or "下一题" or "下一步" or "提交" or "发送" or "发送回复" or
+                "skip" or "next" or "submit" or "send" or "send reply") return true;
         }
         return false;
     }

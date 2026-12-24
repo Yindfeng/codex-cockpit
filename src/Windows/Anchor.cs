@@ -137,25 +137,35 @@ public static class Anchor
         double tolerance = Math.Ceiling(2 * scale);
         Rect safe = window;
         safe.Inflate(tolerance, tolerance);
-        Rect candidate = field;
-        // Use absolute padding limits in DIPs: a narrow input can have substantial
-        // left/right controls, while a multiline input has no fixed height limit.
-        if (Valid(outer) && outer.Width <= Math.Max(field.Width * 1.65, field.Width + 300 * scale) &&
-            (outer.Height <= field.Height + 260 * scale ||
-             (outer.Top >= field.Top - 120 * scale && outer.Top > window.Top + 24 * scale)))
+        // The free-form reply in a question also uses ProseMirror. Its immediate
+        // parent can be empty, a text-only wrapper or the entire question card.
+        // Never promote the bare edit to a dock, even for one reflow frame.
+        if (!Valid(outer) || !safe.Contains(outer) || outer.Bottom < window.Top + window.Height * .5 ||
+            outer.Height < 28 * scale ||
+            outer.Width > Math.Max(field.Width * 1.65, field.Width + 300 * scale) ||
+            (outer.Height > field.Height + 260 * scale &&
+             (outer.Top < field.Top - 120 * scale || outer.Top <= window.Top + 24 * scale))) return null;
+
+        if (outer.Left > field.Left + tolerance || outer.Right < field.Right - tolerance ||
+            !outer.IntersectsWith(field)) return null;
+        // A scrolling editor can extend past its viewport. Otherwise require
+        // space for the toolbar below the edit, or a recognizable inline row.
+        if (field.Height <= outer.Height)
         {
-            // A provider may expose a tall scrolling document clipped by its parent.
-            // Horizontal disagreement instead signals a frame halfway through layout.
-            if (outer.Left > field.Left + tolerance || outer.Right < field.Right - tolerance ||
-                !outer.IntersectsWith(field)) return null;
-            if (field.Height <= outer.Height &&
-                (field.Top < outer.Top - tolerance || field.Bottom > outer.Bottom + tolerance)) return null;
-            candidate = outer;
+            if (field.Top < outer.Top - tolerance || field.Bottom > outer.Bottom + tolerance) return null;
+            if (outer.Bottom - field.Bottom < 22 * scale && !QuestionPanel.IsCondensed(field, outer, scale))
+                return null;
         }
-        if (!safe.Contains(candidate) || candidate.Bottom < window.Top + window.Height * .5) return null;
-        candidate.Intersect(window);
-        return candidate.Width >= 72 * scale && candidate.Height > 0 ? candidate : null;
+        outer.Intersect(window);
+        return outer.Width >= 72 * scale && outer.Height > 0 ? outer : null;
     }
+
+    // The reply field can be much narrower than the composer below it.
+    // Compare horizontal overlap, not the margins of the two input boxes.
+    internal static bool Stacked(Rect upper, Rect lower, double scale) =>
+        lower.Top >= upper.Bottom - 2 * scale &&
+        Math.Min(upper.Right, lower.Right) - Math.Max(upper.Left, lower.Left) >=
+            .8 * Math.Min(upper.Width, lower.Width);
 
     private static DockTarget? Measure(DockTarget host, Nodes nodes, double scale)
     {
@@ -196,7 +206,7 @@ public static class Anchor
         return probe.Result;
     }
 
-    private static DockTarget Inspect(DockTarget host, double scale)
+    internal static DockTarget Inspect(DockTarget host, double scale)
     {
         long now = Environment.TickCount64;
         if (_nodes is { } cached && cached.Handle == host.Handle)
@@ -243,8 +253,7 @@ public static class Anchor
                 var nodes = new Nodes(host.Handle, button, edit, parent);
                 if (Measure(host, nodes, scale) is not { } target) continue;
                 if (selected?.Composer is { } current && target.Composer is { } next &&
-                    (next.Top < current.Bottom - 2 * scale || Math.Abs(next.Left - current.Left) > 32 * scale ||
-                     Math.Abs(next.Right - current.Right) > 32 * scale)) continue;
+                    !Stacked(current, next, scale)) continue;
                 _nodes = nodes;
                 selected = target;
                 if (target.QuestionOpen || target.Composer?.Bottom >= host.Window.Bottom - 40 * scale) break;

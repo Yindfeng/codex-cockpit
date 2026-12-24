@@ -1,6 +1,6 @@
 # Codex Cockpit
 
-[简体中文](README.md) · [Download for Windows x64](https://github.com/Yindfeng/codex-cockpit/releases/download/v1.6.0/CodexCockpit-v1.6.0-win-x64.zip) · [Demo](#demo) · [User guide](docs/guide.en.md)
+[简体中文](README.md) · [Download for Windows x64](https://github.com/Yindfeng/codex-cockpit/releases/download/v1.6.1/CodexCockpit-v1.6.1-win-x64.zip) · [Demo](#demo) · [User guide](docs/guide.en.md)
 
 One line above the Codex prompt shows how much context this chat uses, how much of your weekly allowance you’ve spent, and when it resets.
 
@@ -25,7 +25,7 @@ The bar folds when the prompt gets narrow and hides when it detects a question p
 ## Install
 
 1. You need Windows x64, the Codex desktop app and the [.NET 10 Desktop Runtime](https://dotnet.microsoft.com/download/dotnet/10.0).
-2. Extract the [desktop ZIP](https://github.com/Yindfeng/codex-cockpit/releases/download/v1.6.0/CodexCockpit-v1.6.0-win-x64.zip) to a permanent folder. Open Codex and run `CodexCockpit.exe`.
+2. Extract the [desktop ZIP](https://github.com/Yindfeng/codex-cockpit/releases/download/v1.6.1/CodexCockpit-v1.6.1-win-x64.zip) to a permanent folder. Open Codex and run `CodexCockpit.exe`.
 3. To launch Cockpit with Codex, right-click the bar and select **随 Codex 启动**. Cockpit exits after the last Codex window closes.
 
 The interface is in Simplified Chinese. The desktop app works on its own. The separate [session plugin](docs/guide.en.md#startup-options) can launch it when a session starts or resumes.

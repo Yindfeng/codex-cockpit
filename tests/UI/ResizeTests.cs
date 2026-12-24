@@ -24,12 +24,9 @@ internal static class ResizeTests
                 Math.Abs(place.Width - editor.Width) < 2,
                 "right aligned within input in physical px");
             check(Math.Abs(editor.Top - place.Y - place.Height - 7 * scale) < 1.6, "vertical gap");
-            var host = new DockTarget(IntPtr.Zero, desktop, editor, null);
             var reduced = new Rect(-1800, 250, 370, 420);
-            var interim = CardBounds.Fit(reduced, CardBounds.Project(host, reduced, 1.25, scale), 1.25);
-            var fallback = CardBounds.Fit(reduced, null, 1.25);
-            foreach (var box in new[] {interim, fallback})
-                check(box.Width > 0 && reduced.Contains(new Rect(box.X, box.Y, box.Width, box.Height)), "resize within host");
+            check(CardBounds.Fit(reduced, null, 1.25).Width == 0 &&
+                CardBounds.Fit(reduced, editor, 1.25, true).Width == 0, "no unverified fallback during resize");
             tests++;
         }
         check(CardBounds.Fit(new Rect(0,0,800,400),new Rect(0,35,800,340),1).Width == 0, "do not cover tall editor");
